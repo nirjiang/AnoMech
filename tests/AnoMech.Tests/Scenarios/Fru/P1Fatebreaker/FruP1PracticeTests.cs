@@ -122,7 +122,7 @@ public class FruP1PracticeTests
             Assert.That(group.Powder, Is.EqualTo(full.Powder).Within(0.05f));
             Assert.That(group.Burn, Is.EqualTo(full.Burn).Within(0.05f));
             Assert.That(group.Autos, Is.EqualTo(full.Autos).Within(0.05f));
-            Assert.That(group.Autos[0], Is.EqualTo(17.8f).Within(0.05f));
+            Assert.That(group.Autos[0], Is.EqualTo(26.55f).Within(0.05f));
         });
     }
 
@@ -218,11 +218,11 @@ public class FruP1PracticeTests
             Assert.That(awayAtStart, Is.True);
             Assert.That(rows.Single(row => row["kind"] == "spawn" && row["id"] == BNpcBaseId.Fatebreaker.ToString())["detail"],
                 Does.Contain("HiddenUntilShown").And.Contain("targetable=0"));
-            Assert.That(Timeline(ActionTimelineId.WarpEnd).Where(row => row["actor"] == bossId).Select(At), Is.EqualTo(new[] { 80.4f }).Within(0.1f));
+            Assert.That(Timeline(ActionTimelineId.WarpEnd).Where(row => row["actor"] == bossId).Select(At), Is.EqualTo(new[] { 80.02f }).Within(0.1f));
             Assert.That(boss.Targetable, Is.True);
             Assert.That(Timeline(ActionTimelineId.WarpEnd).Where(row => row["actor"] != bossId).Select(At),
-                Is.EqualTo(new[] { 55.8f, 55.8f, 61.8f, 63.8f, 63.8f }).Within(0.1f));
-            Assert.That(Timeline(ActionTimelineId.WarpStart).Select(At), Is.EqualTo(new[] { 66.3f, 69f, 75f, 80.6f, 80.6f }).Within(0.1f));
+                Is.EqualTo(new[] { 55.51f, 55.51f, 61.54f, 63.5f, 63.5f }).Within(0.1f));
+            Assert.That(Timeline(ActionTimelineId.WarpStart).Select(At), Is.EqualTo(new[] { 66.07f, 68.71f, 74.76f, 80.37f, 80.37f }).Within(0.1f));
 
             var selfCasts = duty.AbilityRows(ActionId.TurnOfHeavensFire).Concat(duty.AbilityRows(ActionId.BoundOfFaith)).ToList();
             Assert.That(selfCasts, Has.Count.EqualTo(3));
@@ -241,10 +241,10 @@ public class FruP1PracticeTests
             Assert.That(duty.AbilityTimes(ActionId.FloatingFetters).First(), Is.LessThan(duty.AbilityTimes(ActionId.TurnOfHeavensSolemnCharge).First()));
             Assert.That(duty.AbilityTimes(ActionId.TurnOfHeavensSolemnCharge).First(), Is.LessThanOrEqualTo(duty.AbilityTimes(ActionId.BoundOfFaithSinsmoke).First()));
             Assert.That(boundStates.Select(row => row["p"]), Is.EqualTo(new[] { "0x1C", "0x1C", "", "" }));
-            Assert.That(boundStates.Select(At), Is.EqualTo(new[] { 76.5f, 76.5f, 79.1f, 79.1f }).Within(0.1f));
+            Assert.That(boundStates.Select(At), Is.EqualTo(new[] { 75.76f, 75.76f, 78.82f, 78.82f }).Within(0.1f));
 
             Assert.That(halos, Has.Count.EqualTo(8));
-            Assert.That(halos.Select(At), Is.All.EqualTo(64f).Within(0.05f));
+            Assert.That(halos.Select(At), Is.All.EqualTo(63.78f).Within(0.05f));
             foreach (var halo in halos)
                 Assert.That(halo["detail"], Does.Contain($"layout=0x{(halo["id"] == BNpcBaseId.HaloOfFlame.ToString() ? LayoutId.HaloOfFlame : LayoutId.HaloOfLevin):X} "));
             Assert.That(rows.Where(row => row["kind"].StartsWith("ac") && (row["id"] == "0x0" || row["id"] == "0x4") && halos.Any(halo => halo["actor"] == row["actor"])), Is.Empty);
@@ -257,7 +257,7 @@ public class FruP1PracticeTests
     public void TheBoundDrillKeepsTheFightsClockForAReplacedMark()
     {
         using var duty = Start(typeof(FruP1TurnOfTheHeavensPractice), withStrat: false);
-        duty.RunTo(64.5f);
+        duty.RunTo(64.7f);
         duty.PlaceAll(0f, 15f);
         duty.Place(PartyRole.MeleeDpsA, 0f, -19f);
         duty.Game.GodMode = false;

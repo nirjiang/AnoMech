@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Numerics;
 using AnoMech.Core.EnemyActions;
 using AnoMech.Core.Game;
@@ -10,7 +11,7 @@ using static AnoMech.Scenarios.Fru.FruConstants;
 
 namespace AnoMech.Tests;
 
-// Every test resolves before the timeline's first hit, at 14.3s.
+// Every test resolves before the timeline's first mechanic hit, at 14.3s; only the boss's autos land sooner.
 public class FruP1ActionsTests
 {
     private const float ToImpact = 1.2f;
@@ -19,6 +20,7 @@ public class FruP1ActionsTests
     private const uint TankBusterHit = 60_000;
     private const uint MemberMaxHp = 200_000;
     private const uint TankMaxHp = 300_000;
+    private const uint AutoAttackHit = 8_000;
 
     private static readonly Placement SouthFromCentre = new(Vector3.Zero, 0f);
     private static readonly Placement SouthFromEdge = FruP1FatebreakerState.EdgeImage(FruP1FatebreakerState.NorthSpot);
@@ -407,8 +409,8 @@ public class FruP1ActionsTests
         Assert.Multiple(() =>
         {
             Assert.That(duty.AbilityCount(ActionId.BurnMark), Is.EqualTo(2));
-            Assert.That(duty.Combat.Hp(duty.Member(holder)), Is.EqualTo(TankMaxHp - TankBusterHit));
-            Assert.That(duty.Combat.Hp(duty.Member(coTank)), Is.EqualTo(TankMaxHp - TankBusterHit));
+            Assert.That(duty.Combat.Hp(duty.Member(holder)), Is.EqualTo(TankMaxHp - TankBusterHit - TakenFromAutos(duty, holder)));
+            Assert.That(duty.Combat.Hp(duty.Member(coTank)), Is.EqualTo(TankMaxHp - TankBusterHit - TakenFromAutos(duty, coTank)));
             Assert.That(duty.Combat.Hp(duty.Member(PartyRole.MeleeDpsA)), Is.EqualTo(MemberMaxHp));
         });
     }
@@ -446,9 +448,13 @@ public class FruP1ActionsTests
         Assert.Multiple(() =>
         {
             Assert.That(duty.AbilityCount(ActionId.BurnMark), Is.EqualTo(2));
-            Assert.That(duty.Combat.Hp(duty.Member(PartyRole.OffTank)), Is.EqualTo(TankMaxHp - TankBusterHit));
+            Assert.That(duty.Combat.Hp(duty.Member(PartyRole.OffTank)), Is.EqualTo(TankMaxHp - TankBusterHit - TakenFromAutos(duty, PartyRole.OffTank)));
         });
     }
+
+    private static uint TakenFromAutos(DutyHarness duty, PartyRole role)
+        => AutoAttackHit * (uint)duty.AbilityRows(ActionId.FatebreakerAutoAttack).Count(row => row["target"] == DutyHarness.Id(duty.Member(role))
+            && float.Parse(row["t"], CultureInfo.InvariantCulture) + FruP1Actions.AutoAttack.Timing.DamageDelay <= duty.Now());
 
     [Test]
     public void BurnishedGlorysBleedTicksOnTheLedgerUntilItRunsOut()
