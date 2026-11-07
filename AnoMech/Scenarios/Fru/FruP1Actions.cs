@@ -21,8 +21,9 @@ public static class FruP1Actions
     private const float SinblazeHalfAngle = MathF.PI / 4f;
     private const float BlastburnPushDelay = CastSpec.ActionEffectOffset;
 
-    public const float PowderMarkSeconds = 16.1f;
-    public const float PowderVulnerabilitySeconds = 14f;
+    // Measured on the replay, from each hit to the status's loss: every duration here but the bleed and Mortality.
+    public const float PowderMarkSeconds = 16.04f;
+    public const float PowderVulnerabilitySeconds = 14.78f;
     public const float CyclonicVulnerabilitySeconds = 1.96f;
     public const float StackVulnerabilitySeconds = 1.96f;
     public const float FaithVulnerabilitySeconds = 4f;

@@ -46,7 +46,7 @@ public class FruP1FatebreakerScenarioTests
             (ActionId.CyclonicBreakRest, 16.4f, "cone wave 2"),
             (ActionId.PowderMarkTrail, 24.3f, "first Powder Mark"),
             (ActionId.UtopianSkyStack, 34.83f, "Utopian Sky"),
-            (ActionId.BurnMark, 40.4f, "first Burn Mark"),
+            (ActionId.BurnMark, 40.27f, "first Burn Mark"),
             (ActionId.BlastingZoneCast, 50.07f, "line bars"),
             (ActionId.BlastingZone, 49.13f, "lines"),
             (ActionId.SinboundFire, 49.93f, "Sinbound"),

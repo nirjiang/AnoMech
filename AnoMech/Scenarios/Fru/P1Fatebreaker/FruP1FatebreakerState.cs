@@ -96,8 +96,8 @@ public sealed class FruP1FatebreakerState
 
     public static Placement EdgeImage(int spot) => new(AtSpot(spot, EdgeRadius), Bearing(spot) + MathF.PI);
 
-    // UNVERIFIED: positions read off a diagram; the lane order and the side are the observed part.
-    public Vector3 TowerPosition(int tower) => new((TowersEast ? 1f : -1f) * (tower == 1 ? 13f : 11f), 0f, (tower - 1) * 8.5f);
+    // The replay's tower casts, both sides and both elements.
+    public Vector3 TowerPosition(int tower) => new((TowersEast ? 1f : -1f) * (tower == 1 ? 16f : 13.1f), 0f, (tower - 1) * 9.17f);
 
     public static bool IsLegalBlastingImages(IReadOnlyList<int> spots)
         => spots.Count == 3 && spots.All(spot => spot is >= 0 and < 8) && spots.Select(spot => spot % 4).Distinct().Count() == 3;
