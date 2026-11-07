@@ -141,7 +141,10 @@ public sealed class FruP1FatebreakerJpAi : IScenarioAi<FruP1FatebreakerState>
     private void MoveThroughFallOfFaith(AiManager ai)
     {
         ai.Move(81.26f, () => ByRole(FaithLineSpot), jitter: 0f);
-        ai.Move(99.18f, () => ByRole(role => FaithSpotInRound(role, 0) ?? FaithSpotInRound(role, 1)), jitter: 0f);
+        ai.Move(93.63f, () => ByRole(role => FaithHolderSpot(role, 0)), jitter: 0f);
+        ai.Move(96.76f, () => ByRole(role => FaithHolderSpot(role, 1)), jitter: 0f);
+        ai.Move(99.32f, () => ByRole(role => FaithHolderSpot(role, 2)), jitter: 0f);
+        ai.Move(101.79f, () => ByRole(role => FaithSpotInRound(role, 0) ?? FaithSpotInRound(role, 1)), jitter: 0f);
         ai.Move(106.78f, () => ByRole(role => FaithSpotInRound(role, 2)), jitter: 0f);
         ai.Move(109.88f, () => ByRole(role => FaithSpotInRound(role, 3)), jitter: 0f);
         ai.Move(114.89f, () => ByRole(Uptime), jitter: 0f);
@@ -313,6 +316,9 @@ public sealed class FruP1FatebreakerJpAi : IScenarioAi<FruP1FatebreakerState>
             ? new Vector3(side * FaithFireFlexX, 0f, offset * FaithFireFlexZ)
             : new Vector3(side * FaithFrontX, 0f, offset * FaithLightningFlexZ);
     }
+
+    private Vector3? FaithHolderSpot(PartyRole role, int tether)
+        => role == state.FaithTargets[tether] ? FaithSpotInRound(role, tether % 2) : null;
 
     private bool IsInWesternFaithGroup(PartyRole role)
     {
