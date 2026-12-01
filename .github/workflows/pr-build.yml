@@ -3,6 +3,7 @@ name: Build and test
 on:
   push:
   pull_request:
+  workflow_dispatch:
 
 # A newer commit on the same branch/PR supersedes the running build.
 concurrency:
@@ -37,3 +38,13 @@ jobs:
     - name: Run tests
       run: dotnet test --configuration Release --no-build --logger GitHubActions
 
+    - name: Upload plugin build
+      if: ${{ !cancelled() }}
+      uses: actions/upload-artifact@v4
+      with:
+        name: AnoMech-${{ github.sha }}
+        path: |
+          AnoMech/bin/**/AnoMech.dll
+          AnoMech/bin/**/AnoMech.json
+          AnoMech/bin/**/latest.zip
+        if-no-files-found: warn
