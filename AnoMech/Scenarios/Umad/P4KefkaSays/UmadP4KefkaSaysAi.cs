@@ -2,6 +2,7 @@ using System;
 using System.Numerics;
 using AnoMech.Core;
 using AnoMech.Core.Game.Ai;
+using AnoMech.Core.Game.Party;
 using AnoMech.Core.SimObjects;
 
 namespace AnoMech.Scenarios.Umad.P4KefkaSays;
@@ -34,15 +35,18 @@ namespace AnoMech.Scenarios.Umad.P4KefkaSays;
 // That covers every positional mechanic through to the LightOfJudgment enrage
 // (~120s). Mana Charge and Ultima Upsurge are raidwides that need no movement. See
 // UmadP2ForsakenRinonAiHelper for the fuller pattern.
-public sealed class UmadP4KefkaSaysAi(UmadP4KefkaSaysAi.GazeLayout gazeLayout) : IScenarioAi<UmadP4KefkaSaysState>
+public sealed class UmadP4KefkaSaysAi(UmadP4KefkaSaysAi.Layout layout) : IScenarioAi<UmadP4KefkaSaysState>
 {
-    public enum GazeLayout { CentreLane, SupportsNorthDpsSouth }
+    public enum Layout { CentreLane, SupportsNorthDpsSouth, Yan }
 
-    public string Name => gazeLayout switch
+    public string Name => layout switch
     {
-        GazeLayout.SupportsNorthDpsSouth => "Kefka Says, gazes: supports N / DPS S",
+        Layout.SupportsNorthDpsSouth => "Kefka Says, gazes: supports N / DPS S",
+        Layout.Yan => "Yan",
         _ => "Kefka Says",
     };
+
+    public string? Group => layout == Layout.Yan ? "JP" : null;
 
     public void Run(UmadP4KefkaSaysState state, SimWorld world)
     {
@@ -54,8 +58,16 @@ public sealed class UmadP4KefkaSaysAi(UmadP4KefkaSaysAi.GazeLayout gazeLayout) :
         ai.Move(26.4f, () => Stack(SafeSpot(state.Mystery[1])), jitter: 0.8f, arrivalTime: 30.3f);
         ai.Move(41.5f, () => Stack(SafeSpot(state.Mystery[2])), jitter: 0.8f, arrivalTime: 45.4f);
 
-        ai.Move(57.6f, () => FloodOfNaught(state), jitter: 2.5f, arrivalTime: 62.2f);
-        ai.Move(63, () => ResolveElements(state.ElemRoles[0], state.ElemTrue[0]), arrivalTime: 70.5f);
+        if (layout == Layout.Yan)
+        {
+            ai.Move(57.6f, () => FloodByRole(state), jitter: 1f, arrivalTime: 62.2f);
+            ai.Move(63f, () => ElementsFromNeoExdeath(state), arrivalTime: 70.5f);
+        }
+        else
+        {
+            ai.Move(57.6f, () => FloodOfNaught(state), jitter: 2.5f, arrivalTime: 62.2f);
+            ai.Move(63, () => ResolveElements(state.ElemRoles[0], state.ElemTrue[0]), arrivalTime: 70.5f);
+        }
         ScheduleWave1Gaze(ai, state, world);
 
         // Stray Flames: bait the fire stacked in the middle (scenario locks each bait
@@ -65,7 +77,8 @@ public sealed class UmadP4KefkaSaysAi(UmadP4KefkaSaysAi.GazeLayout gazeLayout) :
 
         // Elemental wave 2 (~96.5s) folded into Mystery[3]'s Blizzard-safe wedges (~97.4s);
         // arrival at 96.0 also clears the Acceleration Bomb check at 96.28.
-        ai.Move(92.5f, () => ResolveElementsUnderBlizzard(state.ElemRoles[1], state.ElemTrue[1], state.Mystery[3]), arrivalTime: 96.0f);
+        var secondElementSpots = layout == Layout.Yan ? YanSecondElements : ElementCardinals;
+        ai.Move(92.5f, () => ResolveElementsUnderBlizzard(state.ElemRoles[1], state.ElemTrue[1], state.Mystery[3], secondElementSpots), arrivalTime: 96.0f);
 
         // Wave2 Death Shriek (~104.4s): a pure positioning+facing solve in the middle,
         // nothing else live. Position the pair, then nudge to set the gaze facing.
@@ -118,7 +131,7 @@ public sealed class UmadP4KefkaSaysAi(UmadP4KefkaSaysAi.GazeLayout gazeLayout) :
 
     private void ScheduleWave1Gaze(AiManager ai, UmadP4KefkaSaysState state, SimWorld world)
     {
-        if (gazeLayout == GazeLayout.SupportsNorthDpsSouth)
+        if (layout != Layout.CentreLane)
         {
             ai.Move(72, () => SupportsNorthAlongThunderEdge(state.Wave1, state.Mystery[3], 0f), jitter: 0, arrivalTime: 76f);
             ai.Move(78.5f, () => SupportsNorthAlongThunderEdge(state.Wave1, state.Mystery[3], GazeFacingStep(state.Wave1True)), jitter: 0);
@@ -130,7 +143,7 @@ public sealed class UmadP4KefkaSaysAi(UmadP4KefkaSaysAi.GazeLayout gazeLayout) :
 
     private void ScheduleWave2Gaze(AiManager ai, UmadP4KefkaSaysState state, SimWorld world)
     {
-        if (gazeLayout == GazeLayout.SupportsNorthDpsSouth)
+        if (layout != Layout.CentreLane)
         {
             ai.Move(98f, () => SupportsNorthAroundBoss(state.Wave2, 0f), jitter: 0, arrivalTime: 101.5f);
             ai.Move(102.5f, () => SupportsNorthAroundBoss(state.Wave2, GazeFacingStep(state.Wave2True)), jitter: 0);
@@ -292,10 +305,10 @@ public sealed class UmadP4KefkaSaysAi(UmadP4KefkaSaysAi.GazeLayout gazeLayout) :
     // safe neighbour and the sign flips with the offset. Lethality is offset-only (NOT
     // isTrue — that's the Bolt/Wave lie); only the cones are live here (no Thunder lines).
     private const float BlizzardNudge = 1f;
-    private IAiMove ResolveElementsUnderBlizzard(RoleList roleList, bool isTrue, MysteryCast blizzard)
+    private IAiMove ResolveElementsUnderBlizzard(RoleList roleList, bool isTrue, MysteryCast blizzard, Vector2?[] spots)
     {
         var s = blizzard.BlizzardOffset == 0 ? BlizzardNudge : -BlizzardNudge;
-        return ElementFormation(roleList, isTrue, ElementCardinals, p =>
+        return ElementFormation(roleList, isTrue, spots, p =>
         {
             p.AddX(0, s); p.AddX(1, s); p.AddX(2, s);    // N stack -> NE (offset 0)
             p.AddY(3, s);                                // W solo  -> SW
@@ -332,6 +345,31 @@ public sealed class UmadP4KefkaSaysAi(UmadP4KefkaSaysAi.GazeLayout gazeLayout) :
         new(0f, -12f), new(0f, -12f), new(0f, -12f), new(-12f, 0f),
         new(0f, 12f), new(0f, 12f), new(0f, 12f), new(12f, 0f),
     };
+
+    private static readonly Vector2?[] YanSecondElements =
+    {
+        new(0f, -9f), new(0f, -9f), new(0f, -9f), new(-13.5f, 0f),
+        new(0f, 9f), new(0f, 9f), new(0f, 9f), new(13.5f, 0f),
+    };
+
+    private const float FirstElementStackZ = 7f;
+    private const float FirstElementSolo = 11.5f;
+
+    private static IAiMove ElementsFromNeoExdeath(UmadP4KefkaSaysState state)
+    {
+        var roles = state.ElemRoles[0];
+        var isTrue = state.ElemTrue[0];
+        var supportSolo = isTrue ? roles[2] : roles[3];
+        var dpsSolo = isTrue ? roles[6] : roles[7];
+        Vector2?[] spots =
+        [
+            new(0f, -FirstElementStackZ), new(0f, -FirstElementStackZ), new(0f, -FirstElementStackZ),
+            new(FloodSide(state, supportSolo) * FirstElementSolo, -FirstElementSolo),
+            new(0f, FirstElementStackZ), new(0f, FirstElementStackZ), new(0f, FirstElementStackZ),
+            new(FloodSide(state, dpsSolo) * FirstElementSolo, FirstElementSolo),
+        ];
+        return ElementFormation(roles, isTrue, spots, state.NeoExdeathDirection.Apply);
+    }
 
     // Every slot to the same destination.
     private static IAiMove Stack(Vector2 spot) => AiMove.All(spot);
@@ -526,11 +564,26 @@ public sealed class UmadP4KefkaSaysAi(UmadP4KefkaSaysAi.GazeLayout gazeLayout) :
         for (var i = 0; i < 8; i++)
         {
             var role = state.Wave3[i];
-            var rightSide = (i % 2 == 0) ^ state.Wounds[i] ^ (state.Antilights[0].Antilight == Antilight.White);
-            var local = new Vector3(rightSide ? -AntilightLocalX : AntilightLocalX, 0f, 0f);
-            var world = state.NeoExdeathDirection.Apply(local);
+            var world = state.NeoExdeathDirection.Apply(new Vector3(FloodSide(state, role) * AntilightLocalX, 0f, 0f));
             coords[(int)role] = new Vector2(world.X, world.Z);
         }
         return AiMove.Create(coords).NaturalOrder();
+    }
+
+    private static float FloodSide(UmadP4KefkaSaysState state, PartyRole role)
+    {
+        var i = Array.IndexOf(state.Wave3.List, role);
+        return (i % 2 == 0) ^ state.Wounds[i] ^ (state.Antilights[0].Antilight == Antilight.White) ? -1f : 1f;
+    }
+
+    private const float FloodByRoleX = 7f;
+    private const float FloodByRoleZ = 8f;
+
+    private static IAiMove FloodByRole(UmadP4KefkaSaysState state)
+    {
+        var coords = new Vector2?[8];
+        foreach (var role in state.Wave3.List)
+            coords[(int)role] = new Vector2(FloodSide(state, role) * FloodByRoleX, role.IsDps() ? FloodByRoleZ : -FloodByRoleZ);
+        return AiMove.Create(coords).NaturalOrder().ApplyPositions(state.NeoExdeathDirection.Apply);
     }
 }

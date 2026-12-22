@@ -1,6 +1,8 @@
 using AnoMech.Core.EnemyActions;
+using System;
 using System.Collections.Generic;
 using System.Linq;
+using AnoMech.Core;
 using AnoMech.Core.Game.Party;
 using AnoMech.Core.SimObjects;
 using static AnoMech.Scenarios.Umad.UmadConstants;
@@ -138,10 +140,14 @@ public sealed class UmadP4KefkaSaysState
                             .Select(i => NextMystery(overrides, i))
                             .ToList();
 
+        var debuffs = overrides.Debuffs.Resolve(party.PlayerRole);
         Wave1 = overrides.Wave1 is { } wave1 ? new RoleList(party, wave1) : RoleList.RandomRoleStable(rng, party);
+        SeatWave1(debuffs);
         Wave2 = CalcWave2(overrides.Wave2Swaps);
+        SeatWave2(debuffs);
         Wave3 = overrides.Wave3 is { } wave3 ? new RoleList(party, wave3) : RoleList.RandomRoleStable(rng, party);
-        Wounds = overrides.Wounds ?? Enumerable.Range(0, 8).Select(_ => rng.NextBool()).ToArray();
+        Wounds = overrides.Wounds?.ToArray() ?? Enumerable.Range(0, 8).Select(_ => rng.NextBool()).ToArray();
+        SeatWave3(overrides.FloodDebuffs.Resolve(party.PlayerRole));
         NeoExdeathDirection = overrides.NeoExdeathDirection ?? rng.NextDirection();
 
         var white = new MysteryAntilight(Antilight.White, Wave3True, Wave4True);
@@ -184,6 +190,59 @@ public sealed class UmadP4KefkaSaysState
             if (swaps[i] ?? rng.NextBool())
                 (list[2 * i], list[2 * i + 1]) = (list[2 * i + 1], list[2 * i]);
         return new RoleList(Wave1.Party, list);
+    }
+
+    private static int GroupStart(PartyRole role) => role.IsDps() ? 4 : 0;
+
+    // Requests are in seat order; one the earlier seats already rule out is dropped.
+    private void SeatWave1(IReadOnlyList<(PartyRole Role, GrandCrossDebuffs Value)> requests)
+    {
+        var taken = new HashSet<int>();
+        foreach (var (role, value) in requests)
+        {
+            var slot = GroupStart(role) + value.FirstSlot();
+            if (taken.Add(slot)) Wave1.Swap(Array.IndexOf(Wave1.List, role), slot);
+            else DiagnosticLog.Warn($"[UmadP4KefkaSays] {role}: {value} is already taken; ignored.");
+        }
+    }
+
+    private void SeatWave2(IReadOnlyList<(PartyRole Role, GrandCrossDebuffs Value)> requests)
+    {
+        var settledPairs = new HashSet<int>();
+        foreach (var (role, value) in requests)
+        {
+            var current = Array.IndexOf(Wave2.List, role);
+            var wanted = GroupStart(role) + value.SecondSlot();
+            if (current / 2 != wanted / 2 || (!settledPairs.Add(current / 2) && current != wanted))
+                DiagnosticLog.Warn($"[UmadP4KefkaSays] {role}: {value} can't be seated in Grand Cross 2; ignored.");
+            else if (current != wanted)
+                Wave2.Swap(current, wanted);
+        }
+    }
+
+    private void SeatWave3(IReadOnlyList<(PartyRole Role, FloodDebuffs Value)> requests)
+    {
+        var settled = new HashSet<PartyRole>();
+        foreach (var (role, value) in requests)
+        {
+            var slot = Array.IndexOf(Wave3.List, role);
+            var parity = value.IsBeyondDeath() ? 0 : 1;
+            if (slot % 2 != parity)
+            {
+                var start = GroupStart(role) + parity;
+                var free = new[] { start, start + 2 }.Where(i => !settled.Contains(Wave3[i])).ToArray();
+                if (free.Length == 0)
+                {
+                    DiagnosticLog.Warn($"[UmadP4KefkaSays] {role}: {value} is already taken; ignored.");
+                    continue;
+                }
+                Wave3.Swap(slot, free[0]);
+                (Wounds[slot], Wounds[free[0]]) = (Wounds[free[0]], Wounds[slot]);
+                slot = free[0];
+            }
+            settled.Add(role);
+            Wounds[slot] = value.IsWhiteWound();
+        }
     }
 
     // Network-replay constructor: reconstructs only the fields UmadP4KefkaSaysAi

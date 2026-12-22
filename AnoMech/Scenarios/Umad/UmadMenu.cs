@@ -26,6 +26,7 @@ internal static class UmadMenu
         "First Decisive Battle" => "P3 第一次決戰",
         "Black Hole" => "P3 黑洞",
         "Blizzard III" => "P3 暴冰與踩塔",
+        "Kefka Says" => "P4 真假大十字",
         _ => scenario.DisplayName(),
     };
 }

@@ -19,20 +19,25 @@ namespace AnoMech.Scenarios.Umad.P4KefkaSays;
 // Player id -> role (first-seen order in the window):
 //   10066D86 MT, 100AC8F1 OT, 100AE96C H1, 100702A3 H2,
 //   10018AEA M1, 100AF82E M2, 100A7A8F R1, 1009061B C.
-public sealed class UmadP4KefkaSaysScenario : IMultiplayerReplayable
+public sealed class UmadP4KefkaSaysScenario : IMultiplayerReplayable, IUmadMenuLanguage
 {
     public string Name => "Kefka Says";
     public IPhase Phase => UmadZone.P4;
     public bool SupportsMultiplayer => true;
 
+    bool IUmadMenuLanguage.TraditionalChinese { set => settingsWindow.TraditionalChinese = value; }
+
     public void DrawSettings() => settingsWindow.Draw();
+    public void DrawPerPlayerSettings() => settingsWindow.DrawPerPlayer();
+    public IReadOnlyList<string> SettingsConflicts => settingsWindow.Overrides.Validate().Problems;
     public object SettingsOverrides => settingsWindow.Overrides;
     private readonly UmadP4KefkaSaysSettingsWindow settingsWindow = new();
 
     public IReadOnlyList<IScenarioAi> AiStrats =>
     [
-        new UmadP4KefkaSaysAi(UmadP4KefkaSaysAi.GazeLayout.SupportsNorthDpsSouth),
-        new UmadP4KefkaSaysAi(UmadP4KefkaSaysAi.GazeLayout.CentreLane),
+        new UmadP4KefkaSaysAi(UmadP4KefkaSaysAi.Layout.SupportsNorthDpsSouth),
+        new UmadP4KefkaSaysAi(UmadP4KefkaSaysAi.Layout.CentreLane),
+        new UmadP4KefkaSaysAi(UmadP4KefkaSaysAi.Layout.Yan),
     ];
 
     private UmadP4KefkaSaysState state = null!;
