@@ -13,7 +13,7 @@ public class UmadMenuTests
         var japan = scenarios.Where(s => UmadMenu.Includes(s, true)).ToArray();
         Assert.That(japan.Select(s => UmadMenu.Label(s, true)), Is.EqualTo(new[]
         {
-            "P1 傳送陣", "P2 八連踩踏", "P2 三角陣", "P3 第一次決戰", "P3 黑洞", "P3 暴冰與踩塔",
+            "P1 傳送陣", "P2 八連踩踏", "P2 三角陣", "P3 第一次決戰", "P3 黑洞", "P3 暴冰與踩塔", "P4 真假大十字",
         }));
         foreach (var s in japan)
         {

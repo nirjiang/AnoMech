@@ -53,6 +53,11 @@ public static class ScenarioSettingsSummary
             case string s: return s;
             case uint u: return $"0x{u:X}";
             case int or float or double: return value.ToString();
+            case Array array:
+                var items = array.Cast<object?>().ToList();
+                return items.Any(i => i != null)
+                    ? string.Join(", ", items.Select(i => i == null ? "-" : Format(i)))
+                    : null;
         }
         var type = value.GetType();
         foreach (var field in type.GetFields(BindingFlags.Public | BindingFlags.Static))

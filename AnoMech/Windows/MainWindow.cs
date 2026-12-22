@@ -310,6 +310,8 @@ public unsafe class MainWindow : Window, IDisposable
         var minimumHeight = 80f;
         if (ScenarioPanel.RequestedOpen && ScenarioPanel.NaturalHeight > 0f)
             minimumHeight = Math.Max(minimumHeight, (_windowChromeHeight + ScenarioPanel.NaturalHeight) / uiScale);
+        if (CustomPanel.Visible && CustomPanel.NaturalHeight > 0f)
+            minimumHeight = Math.Max(minimumHeight, (_windowChromeHeight + CustomPanel.NaturalHeight) / uiScale);
         SizeConstraints = new WindowSizeConstraints
         {
             MinimumSize = new Vector2(220f, minimumHeight),

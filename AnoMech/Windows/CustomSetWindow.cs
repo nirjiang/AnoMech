@@ -4,40 +4,83 @@ using System.Numerics;
 using AnoMech.Core.Game;
 using AnoMech.Scenarios;
 using Dalamud.Bindings.ImGui;
+using Dalamud.Interface.Utility;
 using Dalamud.Interface.Windowing;
 
 namespace AnoMech.Windows;
 
-internal sealed class CustomSetWindow : Window
+internal sealed unsafe class CustomSetWindow : Window
 {
+    private const float PanelWidth = 340f;
     private readonly MainWindow main;
     private readonly RunController runs;
     internal bool Requested { get; set; }
+    internal float NaturalHeight { get; private set; }
 
-    internal CustomSetWindow(MainWindow main, RunController runs) : base("Custom Set###AnoMechCustomSet")
+    internal CustomSetWindow(MainWindow main, RunController runs) : base("###AnoMechCustomSet")
     {
         this.main = main;
         this.runs = runs;
-        Flags = ImGuiWindowFlags.NoCollapse | ImGuiWindowFlags.NoSavedSettings;
-        Size = new Vector2(365, 410);
-        SizeCondition = ImGuiCond.FirstUseEver;
+        Flags = ImGuiWindowFlags.NoTitleBar
+            | ImGuiWindowFlags.NoResize
+            | ImGuiWindowFlags.NoMove
+            | ImGuiWindowFlags.NoCollapse
+            | ImGuiWindowFlags.NoSavedSettings
+            | ImGuiWindowFlags.NoFocusOnAppearing
+            | ImGuiWindowFlags.NoBringToFrontOnFocus
+            | ImGuiWindowFlags.NoNavFocus
+            | ImGuiWindowFlags.NoScrollbar
+            | ImGuiWindowFlags.NoScrollWithMouse;
+        RespectCloseHotkey = false;
+        ShowCloseButton = false;
+        DisableWindowSounds = true;
     }
+
+    internal bool Visible => Requested && !Plugin.Multiplayer.InSession;
 
     public override void PreOpenCheck()
     {
-        IsOpen = Requested && main.IsOpen && !main.IsActuallyCollapsed &&
-                 !Plugin.Multiplayer.InSession && !main.ShowingMultiplayerSetup;
+        IsOpen = Visible && main.IsOpen && !main.IsActuallyCollapsed && !main.ShowingMultiplayerSetup;
     }
-
-    public override void OnClose() => Requested = false;
 
     public override void PreDraw()
     {
-        Position = main.RightPanelAnchor;
-        PositionCondition = ImGuiCond.Appearing;
+        var style = ImGui.GetStyle();
+        var background = *ImGui.GetStyleColorVec4(ImGuiCol.WindowBg);
+        var panelBackground = Vector4.Lerp(background, *ImGui.GetStyleColorVec4(ImGuiCol.Header), 0.10f);
+        panelBackground.W = background.W;
+        var border = Vector4.Lerp(
+            *ImGui.GetStyleColorVec4(ImGuiCol.Border),
+            *ImGui.GetStyleColorVec4(ImGuiCol.ButtonHovered),
+            0.12f);
+        ImGui.PushStyleColor(ImGuiCol.WindowBg, panelBackground);
+        ImGui.PushStyleColor(ImGuiCol.Border, border);
+        ImGui.PushStyleVar(ImGuiStyleVar.WindowBorderSize, MathF.Max(style.WindowBorderSize, 1f * ImGuiHelpers.GlobalScale));
+
+        var logicalHeight = MathF.Max(main.ScenarioPanelHeight, NaturalHeight) / ImGuiHelpers.GlobalScale;
+        var anchor = main.RightPanelAnchor;
+        Position = new Vector2(anchor.X - style.WindowBorderSize, anchor.Y);
+        PositionCondition = ImGuiCond.Always;
+        SizeConstraints = new WindowSizeConstraints
+        {
+            MinimumSize = new Vector2(PanelWidth, logicalHeight),
+            MaximumSize = new Vector2(PanelWidth, logicalHeight),
+        };
+    }
+
+    public override void PostDraw()
+    {
+        ImGui.PopStyleVar();
+        ImGui.PopStyleColor(2);
     }
 
     public override void Draw()
+    {
+        DrawList();
+        NaturalHeight = ImGui.GetCursorPosY() + ImGui.GetStyle().WindowPadding.Y;
+    }
+
+    private void DrawList()
     {
         var list = Plugin.Config.CustomSet;
         var practice = Plugin.Practice;
@@ -47,6 +90,8 @@ internal sealed class CustomSetWindow : Window
         var zone = first?.Scenario.Phase.Zone;
         var selection = main.Selection;
         var different = zone != null && selection != null && zone != selection.Scenario.Phase.Zone;
+        ImGui.TextUnformatted("Custom Set");
+        ImGui.Separator();
         ImGui.TextWrapped("從左側選擇同一副本的練習，設定打法和職責後加入。可重複加入同一段。");
         ImGui.BeginDisabled(practice.InSet || different || selection == null);
         var add = ImGui.Button("＋ 加入目前練習");
