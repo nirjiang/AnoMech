@@ -51,9 +51,10 @@ public class FruOriginalStrategyRegressionTests
         }
     }
 
-    [TestCase(KnockbackImmunity.ArmsLength)]
-    [TestCase(KnockbackImmunity.Surecast)]
-    public void CrystallizeNaKeepsItsOriginalUnresistibleWing(ushort status)
+    [TestCase((ushort)0, true)]
+    [TestCase(KnockbackImmunity.ArmsLength, false)]
+    [TestCase(KnockbackImmunity.Surecast, false)]
+    public void CrystallizeNaWingPushesUnlessKnockbackImmune(ushort status, bool pushed)
     {
         Vector3? before = null, after = null;
         var run = ScenarioRun.Execute(typeof(FruP4CrystallizeTimeScenario), 0, 0, new ScenarioRunOptions
@@ -61,7 +62,7 @@ public class FruOriginalStrategyRegressionTests
             StopAt = 55.7f,
             Probe = p =>
             {
-                if (p.Crossed(53.8f)) p.Member(PartyRole.MainTank)!.AddStatus(status, 3f);
+                if (status != 0 && p.Crossed(53.8f)) p.Member(PartyRole.MainTank)!.AddStatus(status, 3f);
                 if (p.Crossed(55f)) before = p.Member(PartyRole.MainTank)!.Position;
                 if (p.Crossed(55.6f)) after = p.Member(PartyRole.MainTank)!.Position;
             },
@@ -69,6 +70,6 @@ public class FruOriginalStrategyRegressionTests
         Assert.That(run.Passed, Is.True, run.ToString);
         Assert.That(before, Is.Not.Null);
         Assert.That(after, Is.Not.Null);
-        Assert.That(Vector3.Distance(before!.Value, after!.Value), Is.GreaterThan(5f));
+        Assert.That(Vector3.Distance(before!.Value, after!.Value), pushed ? Is.GreaterThan(5f) : Is.LessThan(0.1f));
     }
 }
