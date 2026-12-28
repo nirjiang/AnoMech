@@ -12,24 +12,22 @@ namespace AnoMech.Scenarios.Fru.P3UltimateRelativity;
 
 public sealed class FruP3UltimateRelativityJpAi : IScenarioAi<FruP3UltimateRelativityState>
 {
-    public string Name => "JP · Mana";
+    public string Name => "JP · Atobe modified / yellow Y north";
     public string Group => "JP";
 
     private const float S = 1f / 2.358f;
-    private const float FirstPressEarliest = 1f;
-    private const float FirstPressLatest = 2f;
-    private const float GapBetweenPressesShortest = 0.3f;
-    private const float GapBetweenPressesLongest = 1f;
+
+    private static readonly PartyRole[] DpsPriority = [PartyRole.MeleeDpsA, PartyRole.MeleeDpsB, PartyRole.PhysRangedDps, PartyRole.CasterDps];
+    private static readonly PartyRole[] SupportPriority = [PartyRole.RegenHealer, PartyRole.ShieldHealer, PartyRole.MainTank, PartyRole.OffTank];
 
     private FruP3UltimateRelativityState state = null!;
-    private readonly Dictionary<PartyRole, Sign> selfMarks = new();
 
     public void Run(FruP3UltimateRelativityState stateParam, SimWorld world)
     {
         state = stateParam;
-        SelfMarkInTheOrderEveryonePressesTheirMacro(world);
         var ai = new AiManager(world);
         ai.Move(1f, () => ByRole(CenterSpot));
+        ai.Automarker(12f, RelativityMarkers);
         ai.Move(19.2f, () => ByRole(role => FireSpot(role, 0)), arrivalTime: FireAt(0));
         ai.Move(23.9f, () => ByRole(role => BaitSpot(role, 0)), arrivalTime: ReturnAt(earlyReturn: true));
         LeaveLaserNowOthersArriveBy(ai, 28.6f, 0, role => FireSpot(role, 1, intermediate: true), arrivalTime: 30.6f);
@@ -40,40 +38,20 @@ public sealed class FruP3UltimateRelativityJpAi : IScenarioAi<FruP3UltimateRelat
         LeaveLaserNowOthersArriveBy(ai, 49.1f, 2, CenterSpot, arrivalTime: 51f);
         world.Events.Add(51f, () => FaceOutwardForShadoweye(world));
         ai.Move(StunEndAt + 0.1f, () => ByRole(role => Direction(role) * 0.5f), arrivalTime: 59.2f);
-        world.Events.Add(StunEndAt + 1f, world.Party.ClearMarks);
     }
 
-    private void SelfMarkInTheOrderEveryonePressesTheirMacro(SimWorld world)
-    {
-        selfMarks.Clear();
-        var reactions = world.Stream("relativity-self-marks");
-        var pressedAfter = Between(reactions, FirstPressEarliest, FirstPressLatest);
-        foreach (var role in reactions.Shuffle(Enum.GetValues<PartyRole>()))
+    private Dictionary<PartyRole, Sign> RelativityMarkers()
+        => Enum.GetValues<PartyRole>().ToDictionary(role => role, role => Clock(role) switch
         {
-            var sign = MacroMark(role);
-            selfMarks[role] = sign;
-            world.Events.Add(AssignAt + pressedAfter, () =>
-            {
-                if (world.Party.Get(role) is { } member && member.IsAlive() && world.Party.IsBotDriven(member))
-                    world.Party.Mark(sign, member);
-            });
-            pressedAfter += Between(reactions, GapBetweenPressesShortest, GapBetweenPressesLongest);
-        }
-    }
-
-    private static float Between(Rng rng, float shortest, float longest) => shortest + rng.NextSingle() * (longest - shortest);
-
-    private Sign MacroMark(PartyRole role) => state.Debuff(role) switch
-    {
-        RelativityDebuff.ShortDps => NextFree(Sign.Attack1, Sign.Attack2),
-        RelativityDebuff.ShortSupport => Sign.Attack3,
-        RelativityDebuff.MediumSupport => Sign.Ignore1,
-        RelativityDebuff.MediumDps => Sign.Ignore2,
-        RelativityDebuff.LongSupport => NextFree(Sign.Bind1, Sign.Bind2),
-        _ => Sign.Bind3,
-    };
-
-    private Sign NextFree(params Sign[] numbered) => numbered.First(sign => !selfMarks.ContainsValue(sign));
+            3 => Sign.Attack1,
+            5 => Sign.Attack2,
+            0 => Sign.Attack3,
+            2 => Sign.Ignore1,
+            6 => Sign.Ignore2,
+            1 => Sign.Bind1,
+            7 => Sign.Bind2,
+            _ => Sign.Bind3,
+        });
 
     private void LeaveLaserNowOthersArriveBy(AiManager ai, float time, int laserWave, Func<PartyRole, Vector3?> at, float arrivalTime)
     {
@@ -81,7 +59,7 @@ public sealed class FruP3UltimateRelativityJpAi : IScenarioAi<FruP3UltimateRelat
         ai.Move(time, () => ByRole(role => BaitedLaser(role, laserWave) ? null : at(role)), arrivalTime: arrivalTime);
     }
 
-    private bool BaitedLaser(PartyRole role, int wave) => Wave(HourglassClock(role)) == wave;
+    private bool BaitedLaser(PartyRole role, int wave) => Wave(Clock(role)) == wave;
 
     private void FaceOutwardForShadoweye(SimWorld world)
     {
@@ -93,32 +71,37 @@ public sealed class FruP3UltimateRelativityJpAi : IScenarioAi<FruP3UltimateRelat
             }
     }
 
-    private static int HourglassClockFromSingleYellowTetherNorth(int manaClock) => (manaClock + 4) % 8;
-
-    private int HourglassClock(PartyRole role) => HourglassClockFromSingleYellowTetherNorth(state.Debuff(role) switch
+    private int Clock(PartyRole role)
     {
-        RelativityDebuff.LongDps => 0,
-        RelativityDebuff.ShortDps => selfMarks[role] == Sign.Attack1 ? 7 : 1,
-        RelativityDebuff.MediumDps => 2,
-        RelativityDebuff.LongSupport => selfMarks[role] == Sign.Bind1 ? 5 : 3,
-        RelativityDebuff.ShortSupport => 4,
-        _ => 6,
-    });
+        var debuff = state.Debuff(role);
+        return debuff switch
+        {
+            RelativityDebuff.ShortDps => IsFirstOfPair(role, DpsPriority) ? 3 : 5,
+            RelativityDebuff.ShortSupport => 0,
+            RelativityDebuff.MediumDps => 6,
+            RelativityDebuff.MediumSupport => 2,
+            RelativityDebuff.LongSupport => IsFirstOfPair(role, SupportPriority) ? 1 : 7,
+            _ => 4,
+        };
+    }
 
-    private Vector3 Direction(PartyRole role) => state.Direction(HourglassClock(role));
+    private bool IsFirstOfPair(PartyRole role, PartyRole[] priority)
+        => priority.First(r => state.Debuff(r) == state.Debuff(role)) == role;
+
+    private Vector3 Direction(PartyRole role) => state.Direction(Clock(role));
     private Vector3 At(PartyRole role, float radius) => Direction(role) * radius;
 
     private Vector3 Bait(PartyRole role)
     {
         var direction = Direction(role);
         var tangent = new Vector3(-direction.Z, 0f, direction.X);
-        return direction * (23f * S) + tangent * (state.Clockwise(HourglassClock(role)) ? -1f : 1f) * (4.1f * S);
+        return direction * (23f * S) + tangent * (state.Clockwise(Clock(role)) ? -1f : 1f) * (4.1f * S);
     }
 
     private Vector3? FireSpot(PartyRole role, int wave, bool intermediate = false)
     {
         var fireWave = FruP3UltimateRelativityState.FireWave(state.Debuff(role));
-        if (wave == 0 && state.Debuff(role) == RelativityDebuff.ShortSupport && !state.DpsIce) return At(role, 20.5f * S);
+        if (role == state.IceHolder) return At(role, 3f * S);
         return At(role, fireWave == wave ? (intermediate ? 20.5f : 32.5f) * S : 3f * S);
     }
 

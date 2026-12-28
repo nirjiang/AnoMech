@@ -9,7 +9,7 @@ public enum SeverityKind
 }
 
 // How big a hit is, coarsely: who can live through it, and on how much mitigation.
-public sealed record Severity(SeverityKind Kind, float MinMitigation = 0f)
+public sealed record Severity(SeverityKind Kind, float MinMitigation = 0f, uint? HitAmount = null)
 {
     public static readonly Severity Normal = new(SeverityKind.Normal);
     public static readonly Severity TankBuster = new(SeverityKind.TankBuster);
@@ -19,6 +19,10 @@ public sealed record Severity(SeverityKind Kind, float MinMitigation = 0f)
 
     // Checked on the human player only: a bot always passes.
     public Severity MinMit(float required) => this with { MinMitigation = required };
+
+    // A numeric run's amount for this hit, ahead of the tuning's own: for one action's hits where
+    // the same action id elsewhere keeps the tuning's.
+    public Severity PrototypeHit(uint amount) => this with { HitAmount = amount };
 
     // Flytext only, never compared to HP.
     public uint FlyTextAmount(bool kills)

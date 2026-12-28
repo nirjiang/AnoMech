@@ -98,6 +98,9 @@ internal sealed class TestRelay(int seed, Func<int, ConnectionProfile> linkFor)
     // The client's link drops right as the first message `match` takes reaches it, which is lost.
     public void DropBeforeReceiving(int client, Func<Carried, bool> match, LinkFault fault) => beforeReceiving.Add((client, match, fault));
 
+    internal void SendFrom(Guid peer, MpMessage message)
+        => _ = connections.Single(c => c.Identity == peer && c.Joined).SendAsync(message);
+
     // Within that client's frame (TestClient.Frame).
     public void RaiseDisconnects(Guid identity)
     {

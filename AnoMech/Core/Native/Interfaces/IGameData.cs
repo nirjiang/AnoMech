@@ -5,14 +5,19 @@ public interface IGameData
 {
     ActionRow? Action(uint actionId);
     KnockbackRow? Knockback(uint knockbackId);
+    AttractRow? Attract(uint attractId);
     ClassJobRow? ClassJob(uint classJobId);
+
+    // Whether a ClassJobCategory row lists the class or job, by the sheet's column for its abbreviation.
+    // False for a missing row, a job with no abbreviation or a job the sheet has no column for.
+    bool ClassJobCategoryIncludes(uint classJobCategoryId, byte classJob);
+
     BNpcBaseRow? BNpcBase(uint bnpcBaseId);
     ModelCharaRow? ModelChara(uint modelCharaId);
     ModelSkeletonRow? ModelSkeleton(uint skeletonId);
     StatusRow? Status(ushort statusId);
     TerritoryTypeRow? TerritoryType(uint territoryId);
     ContentFinderConditionRow? ContentFinderCondition(uint contentFinderConditionId);
-    bool ClassJobCategoryIncludes(uint classJobCategoryId, byte classJob);
 
     // Null for a missing row or an empty name.
     string? BNpcName(uint nameId);

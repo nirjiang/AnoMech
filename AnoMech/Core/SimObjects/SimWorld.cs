@@ -4,6 +4,7 @@ using System.Linq;
 using Dalamud.Game.Text;
 using System.Numerics;
 using AnoMech.Core;
+using AnoMech.Core.Combat;
 using AnoMech.Core.EnemyActions;
 using AnoMech.Core.Game;
 using AnoMech.Core.Game.Geometry;
@@ -38,6 +39,10 @@ public sealed class SimWorld : ISimObject, IDisposable
     // Root container — Game owns its lifetime; no parent reaps it.
     public bool IsActive => true;
     public EventScheduler Events { get; }
+    // Numeric HP and actions for a run that opted in; null runs the practice damage checks alone.
+    internal DutyCombat? Combat { get; set; }
+    internal SessionMode Mode { get; set; } = SessionMode.Local;
+
     // The zone's origin for as long as an InstanceSession holds it; outlives the runs inside it.
     public Vector3 ScenarioOrigin { get; set; }
 
@@ -179,6 +184,16 @@ public sealed class SimWorld : ISimObject, IDisposable
     public void PlayBgm(ushort bgmId, float secondsIn = 0f)
         => children.SetSingleton(new SimBgm()).Play(bgmId, secondsIn);
 
+    // A track change the run's own timeline makes: played unless this client suppresses scenario music,
+    // and mirrored to peers, which each apply their own setting. A run's starting track is each client's.
+    public event Action<ushort>? ScenarioBgmChanged;
+
+    public void ChangeScenarioBgm(ushort bgmId)
+    {
+        ScenarioBgmChanged?.Invoke(bgmId);
+        if (!Plugin.Config.SuppressBgm) PlayBgm(bgmId);
+    }
+
     // True when `local` (scenario-local) is outside the active arena fence; false
     // when the current scenario enforces no boundary.
     public bool IsOutsideArena(Vector3 local)
@@ -200,6 +215,12 @@ public sealed class SimWorld : ISimObject, IDisposable
     public event Action<string, bool>? Failed;
 
     public void Fail(string reason, bool freeze = false) => Failed?.Invoke(reason, freeze);
+
+    internal void ReportMistake(string reason, SimCharacter? target = null)
+    {
+        if (Plugin.Game.KeepGoing) Plugin.Game.LastRun!.ReportPracticeIssue(reason, target);
+        else Fail(reason);
+    }
 
     internal SimEvents SimEvents { get; } = new();
 

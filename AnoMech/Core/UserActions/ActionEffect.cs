@@ -55,6 +55,10 @@ internal sealed unsafe class SetGaugeEffect(ResourceGauge gauge, int value) : IA
 // (Requiescat, Sacred Sight); we don't decrement per-consume yet, it just expires.
 internal sealed class StatusEffect(ushort statusId, float duration, int stacks = 0) : IActionEffect
 {
+    public ushort StatusId => statusId;
+    public float Duration => duration;
+    public int Stacks => stacks;
+
     public void Apply(ActionContext ctx)
     {
         ctx.Caster.RemoveStatus(statusId);
@@ -124,9 +128,14 @@ internal sealed class ComboEffect(IActionEffect[] inner) : IActionEffect
 // trait's Ready status granted below it would turn a button into an action the player can't use yet.
 internal sealed class UnlocksEffect(uint actionId, IActionEffect[] inner) : IActionEffect
 {
+    public IActionEffect[] Inner => inner;
+
+    public bool Unlocked(ActionContext ctx)
+        => !(ctx.CasterIsPlayer && Plugin.ObjectTable.LocalPlayer?.Level < Natives.Data.Action(actionId)?.ClassJobLevel);
+
     public void Apply(ActionContext ctx)
     {
-        if (ctx.CasterIsPlayer && Plugin.ObjectTable.LocalPlayer?.Level < Natives.Data.Action(actionId)?.ClassJobLevel) return;
+        if (!Unlocked(ctx)) return;
         foreach (var e in inner) e.Apply(ctx);
     }
 }

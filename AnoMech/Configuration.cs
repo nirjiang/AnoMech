@@ -19,6 +19,7 @@ public class Configuration : IPluginConfiguration
     public bool AutoCollapseWhileRunning { get; set; } = false;
     public System.Collections.Generic.List<CustomSetEntry> CustomSet { get; set; } = [];
     public bool LastUmadJapan { get; set; }
+    public bool KeepGoingAfterHits { get; set; } = false;
     public string LastSelectedScenario { get; set; } = "";
 
     // The player's own multiplayer server (see AnoMech.Relay.Host/README.md), used instead of

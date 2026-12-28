@@ -129,6 +129,9 @@ internal sealed class SimulatedMotion : CharacterMotion, INavigated
             case ForcedMove.Knockback kb:
                 SlideAway(kb.From, kb.Row.Distance, kb.Row.Speed > 0f ? kb.Row.Distance / kb.Row.Speed : 0f);
                 break;
+            case ForcedMove.Attract attract:
+                Slide(attract.To, attract.DurationSeconds);
+                break;
             case ForcedMove.PushAway away:
                 SlideAway(away.From, away.Distance, away.DurationSeconds);
                 break;

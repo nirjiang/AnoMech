@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using AnoMech.Core;
+using AnoMech.Core.Game;
+using AnoMech.Scenarios;
 using AnoMech.Core.Native.Interfaces;
 using AnoMech.Core.SimObjects;
 
@@ -11,12 +13,28 @@ public sealed partial class MultiplayerManager
 {
     // ---- Per-frame tick (framework thread; see Plugin.OnFrameworkUpdate) ----
 
+    private bool restartAfterWipe;
+    private bool sentDutyResult;
+
+    private void OnDutyRestartRequested()
+    {
+        if (!IsHost || !running || !hostScenarioStarted || restartAfterWipe) return;
+        restartAfterWipe = true;
+        Plugin.Game.Reset();
+    }
+
     // Local end-of-run bookkeeping only; doesn't touch the relay, session or roster.
     private void EndHostRunLocally()
     {
         running = false;
+        restartAfterWipe = false;
+        actionGate.BeginRun(0);
+        sentDutyResult = false;
+        Array.Clear(hostRaiseOffers);
         hostRunParams = null;
         pendingEntered = null;
+        hostCombatStats = null;
+        enteredCombatStats.Clear();
         hostStageSetFor = null;
         DebugBotControl.Enabled = false;
         Plugin.Game.PartyMemberKilled -= OnPartyMemberKilledHost;
@@ -30,6 +48,8 @@ public sealed partial class MultiplayerManager
     // Framework.Run callback, so IsInInstance read right after Leave() still says true.
     private void BroadcastRunEnded(bool returnedToInn, string? reason = null)
     {
+        // A result this frame already reached goes ahead of the end that would otherwise lose it.
+        if (running && hostScenarioStarted) SendDutyResult();
         FlushPackets(force: true);
         EndHostRunLocally();
         _ = Send(LobbyMessage());
@@ -38,6 +58,26 @@ public sealed partial class MultiplayerManager
         if (reason != null) AnnounceRunEnded(reason);
         endSentReturnedToInn = returnedToInn;
         LobbyChanged?.Invoke();
+    }
+
+    // Only the current run's: Game.Status never reads the run that ended last.
+    private void SendDutyResult()
+    {
+        var status = Plugin.Game.Status;
+        if (Plugin.Game.ActiveScenario is not IDutyScenario || sentDutyResult
+            || status is not (SessionStatus.Succeeded or SessionStatus.CompletedWithMistake or SessionStatus.CompletedFailed or SessionStatus.Frozen))
+            return;
+        FlushPackets(force: true);
+        sentDutyResult = true;
+        _ = Send(new DutyResultMessage(hostRunId, status));
+        DiagnosticLog.Info($"[Multiplayer] Host: sent run {hostRunId}'s duty result, {status}.");
+    }
+
+    private void AbortHostRun(string reason)
+    {
+        if (!IsHost || !running) return;
+        Plugin.Game.Leave();
+        BroadcastRunEnded(returnedToInn: true, reason);
     }
 
     // The stay's last end went out with ReturnedToInn, so the zone going away says nothing new.
@@ -63,6 +103,8 @@ public sealed partial class MultiplayerManager
         peerNatives = null;
         peerEnteredInstance = false;
         peerRunStarted = false;
+        peerResetPending = false;
+        BeginPeerActionRun(0);
     }
 
     // Subscribed on first Tick (Plugin.Game isn't set at field-init time); the
@@ -74,11 +116,16 @@ public sealed partial class MultiplayerManager
         if (gameEventsSubscribed) return;
         gameEventsSubscribed = true;
         Plugin.Game.InstanceExited += OnInstanceExited;
+        Plugin.Game.DutyRestartRequested += OnDutyRestartRequested;
         Natives.UserActions.Acted += OnActed;
         Plugin.Game.World.Announced += text =>
         {
             if (!IsHost || stream == null) return;
             _ = Send(new AnnouncementMessage(text));
+        };
+        Plugin.Game.World.ScenarioBgmChanged += bgmId =>
+        {
+            if (IsHost) recorder?.RecordBgm(bgmId);
         };
     }
 
@@ -142,7 +189,9 @@ public sealed partial class MultiplayerManager
         FlushPackets(force: true);
         recorder!.Recording = true;
         DiagnosticLog.Info("[Multiplayer] Host: everyone is in -- starting the run.");
-        Plugin.Game.StartScenario(p, OnHostStartResolved);
+        var combatStats = Session.ClaimedBy.ToDictionary(seat => seat.Key,
+            seat => seat.Value == MyPeerId ? hostCombatStats : enteredCombatStats.GetValueOrDefault(seat.Value));
+        Plugin.Game.StartScenario(p with { CombatStats = combatStats }, OnHostStartResolved);
     }
 
     public void Tick(float deltaSeconds)
@@ -258,6 +307,7 @@ public sealed partial class MultiplayerManager
                 if (!hostScenarioStarted)
                 {
                     hostScenarioStarted = true;
+                    DiagnosticLog.Info($"[Multiplayer] Host run {hostRunId} is run #{Plugin.Game.LastRun?.RunNumber}.");
                     AnnounceStart();
                 }
             }
@@ -269,11 +319,20 @@ public sealed partial class MultiplayerManager
             {
                 // Reset/Leave's deferred work is done by now, so IsInInstance is safe to read
                 // here (see BroadcastRunEnded).
-                BroadcastRunEnded(!Plugin.Game.World.Map.IsInInstance);
+                var returnedToInn = !Plugin.Game.World.Map.IsInInstance;
+                var restart = restartAfterWipe && !returnedToInn;
+                BroadcastRunEnded(returnedToInn);
+                if (restart)
+                {
+                    DiagnosticLog.Info("[Multiplayer] Host: the party wiped, starting a fresh run.");
+                    ActuallyStartScenario();
+                }
                 return;
             }
             recorder?.RecordAfflictions(Plugin.Game.World.Party);
             FlushPackets();
+            SendRaiseOffers();
+            SendDutyResult();
             if (!aiReplayStateSent) TrySendAiReplayState();
             SendMidRunUpdate();
             SendForcedMoves();
@@ -286,6 +345,7 @@ public sealed partial class MultiplayerManager
             {
                 DiagnosticLog.Info("[Multiplayer] Peer's zone was unloaded out from under the run (IsInInstance went false) -- stopping locally.");
                 running = false;
+                BeginPeerActionRun(0);
                 StopDebugBotReplay();
                 return;
             }

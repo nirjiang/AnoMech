@@ -1,4 +1,5 @@
 using AnoMech.Core.Native.Implementations;
+using AnoMech.Core.Native.Interfaces;
 using FFXIVClientStructs.FFXIV.Client.Game;
 using FFXIVClientStructs.FFXIV.Client.Game.Gauge;
 
@@ -14,6 +15,11 @@ namespace AnoMech.Core.UserActions.Jobs;
 // Creature/Living Muse press arrives as the concrete Pom/Wing/Claw/Maw variant.
 internal sealed unsafe class PictomancerStateHandler : IUserActionHandler
 {
+    public void OnAction(PlayerAction action)
+    {
+        if (!JobActionHandler.AwaitsTheLedger(action)) OnAction(action.ActionType, action.ActionId);
+    }
+
     public void OnAction(ActionType actionType, uint actionId)
     {
         if (actionType != ActionType.Action) return;

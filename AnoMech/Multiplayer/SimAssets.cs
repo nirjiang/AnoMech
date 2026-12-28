@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
 using AnoMech.Core;
+using AnoMech.Core.Combat;
 using AnoMech.Core.EnemyActions;
 using AnoMech.Core.Map;
 using AnoMech.Core.Native.Interfaces;
@@ -11,7 +12,7 @@ using AnoMech.Core.UserActions;
 
 namespace AnoMech.Multiplayer;
 
-internal enum SimAssetKind { Action, BNpcBase, EObj, Tether, Layout, EventId, ModelChara }
+internal enum SimAssetKind { Action, BNpcBase, EObj, Tether, Layout, EventId, ModelChara, Bgm }
 
 // An allowlist for the raw engine ids a peer receives from the host. It is disabled (AllowAll):
 // UNVERIFIED whether a missing BNpcBase/ModelChara/EObj/layout id crashes a client at all, and
@@ -39,6 +40,7 @@ internal static class SimAssets
         [SimAssetKind.Layout] = ["LayoutId"],
         [SimAssetKind.EventId] = ["EventId"],
         [SimAssetKind.ModelChara] = ["ModelCharaId"],
+        [SimAssetKind.Bgm] = ["BgmId"],
     };
 
     private static Dictionary<SimAssetKind, HashSet<ulong>>? numbers;
@@ -120,19 +122,28 @@ internal static class SimAssets
 
     public static bool IsKnown(SimAssetKind kind, ulong id)
     {
-        if (AllowAll) return true;
+        return AllowAll || IsHarvested(kind, id);
+    }
+
+    private static bool IsHarvested(SimAssetKind kind, ulong id)
+    {
         EnsureHarvested();
         return numbers![kind].Contains(id);
     }
 
     // A cast or effect a peer plays: a scenario's own action, or one a party member presses.
     private static bool IsPlayable(uint actionId)
-        => IsKnown(SimAssetKind.Action, actionId) || JobActions.Knows(actionId) || LimitBreakHandler.IsLimitBreak(actionId)
-           || Natives.Data.Action(actionId) is { IsPlayerAction: true };
+        => AllowAll || IsSeatPlayable(actionId);
 
-    public static bool AllowAction(uint actionId, string context)
+    private static bool IsSeatPlayable(uint actionId)
+        => IsHarvested(SimAssetKind.Action, actionId) || JobActions.Knows(actionId) || LimitBreakHandler.IsLimitBreak(actionId)
+           || Natives.Data.Action(actionId) is { IsPlayerAction: true } || DutyActions.Lists(actionId);
+
+    // seatJob: set in a duty, whose ledger answers a seat's press. That stays checked whatever AllowAll says,
+    // and the job also plays the replacements the ledger takes from it.
+    public static bool AllowAction(uint actionId, string context, JobId? seatJob = null)
     {
-        if (IsPlayable(actionId)) return true;
+        if (seatJob is { } job ? IsSeatPlayable(actionId) || DutyActions.PlayerDamage(job, actionId) != null : IsPlayable(actionId)) return true;
         WarnOnce(SimAssetKind.Action, actionId.ToString(), context, $"0x{actionId:X} ({actionId})");
         return false;
     }

@@ -168,6 +168,10 @@ internal sealed class PlayerMotion : CharacterMotion, INavigated
                 else PushAway(kb.From, kb.Row.Distance, duration);
                 break;
             }
+            // The ActionEffect that carried the row already drew the client's player in.
+            case ForcedMove.Attract attract:
+                Hold(attract.DurationSeconds);
+                break;
             case ForcedMove.PushAway away:
                 PushAway(away.From, away.Distance, away.DurationSeconds);
                 break;

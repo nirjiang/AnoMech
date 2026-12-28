@@ -397,6 +397,8 @@ public sealed unsafe partial class ZoneControl : IZoneControl
 
     public void ApplyWeather(byte weatherId) => pendingWeather = weatherId;
 
+    public AnoMech.Core.Combat.CombatStats? SyncedCombatStats() => levelSync.ReadCombatStats();
+
     // Reload the saved inn territory and restore position; disable firewall.
     public void Revert()
     {

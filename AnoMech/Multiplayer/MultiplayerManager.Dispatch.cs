@@ -6,6 +6,7 @@ using System.Numerics;
 using System.Threading;
 using System.Threading.Tasks;
 using AnoMech.Core;
+using AnoMech.Core.Combat;
 using AnoMech.Core.Game;
 using AnoMech.Core.Game.Ai;
 using AnoMech.Core.Game.Geometry;
@@ -46,7 +47,7 @@ public sealed partial class MultiplayerManager
     private void DrainPendingMessages()
     {
         var budget = NetGuard.MaxMessagesPerDrain;
-        while (budget-- > 0 && !peerRunStartPending && pendingMessages.TryDequeue(out var entry))
+        while (budget-- > 0 && !peerRunStartPending && !peerResetPending && pendingMessages.TryDequeue(out var entry))
         {
             Interlocked.Decrement(ref pendingMessageCount);
             if (entry.Message is RolesSnapshotMessage && pendingMessages.TryPeek(out var next) && next.Message is RolesSnapshotMessage)
@@ -225,8 +226,11 @@ public sealed partial class MultiplayerManager
                 if (stream != null) Transmit(stream.Resend(senderPeerId, gap.From));
                 break;
             case StreamLostMessage lost when IsHost:
-                DiagnosticLog.Warn($"[Multiplayer] {Session.NameOf(lost.PeerId)} no longer has the messages this host missed -- going on from #{lost.Next}.");
-                stream?.Lost(lost.PeerId, lost.Next, lost.Epoch);
+                if (stream?.Lost(lost.PeerId, lost.Next, lost.Epoch) != true) break;
+                var missedPeer = Session.NameOf(lost.PeerId);
+                DiagnosticLog.Warn($"[Multiplayer] {missedPeer} no longer has the messages this host missed -- going on from #{lost.Next}.");
+                if (hostScenarioStarted && Plugin.Game.ActiveScenario is IDutyScenario && Session.RoleOf(lost.PeerId) is not null)
+                    AbortHostRun($"Could not recover {missedPeer}'s actions after a connection drop.");
                 break;
             case StreamLostMessage lost when lost.PeerId == MyPeerId:
                 OnHostStreamLost(senderPeerId, lost.Next);
@@ -234,12 +238,16 @@ public sealed partial class MultiplayerManager
             case StreamStateMessage state when !IsHost && state.PeerId == MyPeerId:
                 if (stream != null) Transmit(stream.State(senderPeerId, state.StreamEpoch, state.Sent, state.Received));
                 break;
-            case ActedMessage acted when IsHost:
+            case ActedMessage { Raise: { } answer } acted when IsCurrentHostRun(acted.RunId) && !Plugin.Game.Paused:
+                if (Session.RoleOf(acted.PeerId) is { } raisedSeat && Plugin.Game.World.Party.Get(raisedSeat) is { } raised)
+                    Plugin.Game.World.Combat?.AnswerRaise(raised, answer.OfferId, answer.Accept);
+                break;
+            case ActedMessage { Raise: null } acted when IsHost:
                 OnPeerActed(acted);
                 break;
             // Mitigation reports put statuses on the host's own characters: seated peers only,
             // known ids only, durations clamped.
-            case PeerAppliedEnemyStatusMessage applied when IsHost:
+            case PeerAppliedEnemyStatusMessage applied when IsCurrentHostRun(applied.RunId):
             {
                 var who = Session.NameOf(applied.PeerId);
                 if (Session.RoleOf(applied.PeerId) is null) break;
@@ -250,8 +258,13 @@ public sealed partial class MultiplayerManager
                 }
                 var duration = NetGuard.Clamp(applied.Duration, 0f, NetGuard.MaxMitigationSeconds);
                 var enemies = Plugin.Game.World.Children.OfType<SimEnemy>().Where(e => e.IsActive).ToList();
-                foreach (var entityId in NetGuard.Cap(applied.Enemies, NetGuard.MaxReportedEnemies))
+                var targets = NetGuard.Cap(applied.Enemies, NetGuard.MaxReportedEnemies);
+                var generations = NetGuard.Cap(applied.Generations, NetGuard.MaxReportedEnemies);
+                if (generations.Count != targets.Count) break;
+                for (var i = 0; i < targets.Count; ++i)
                 {
+                    var entityId = targets[i];
+                    if (!MatchesNpcGeneration(entityId, generations[i])) continue;
                     if (enemies.FirstOrDefault(e => e.EntityId == entityId) is not { } enemy)
                     {
                         DiagnosticLog.Warn($"[Multiplayer] Host: {who} reported status {applied.StatusId} on unknown enemy 0x{entityId:X} -- dropping.");
@@ -263,10 +276,14 @@ public sealed partial class MultiplayerManager
                 }
                 break;
             }
-            case PeerAppliedRoleStatusMessage applied when IsHost:
+            case PeerAppliedRoleStatusMessage applied when IsCurrentHostRun(applied.RunId):
             {
                 var who = Session.NameOf(applied.PeerId);
                 if (Session.RoleOf(applied.PeerId) is not { } reporter) break;
+                if (applied.StatusId is Mitigation.WalkingDeadStatusId or Mitigation.UndeadRebirthStatusId) break;
+                if (Plugin.Game.ActiveScenario is IDutyScenario
+                    && applied.StatusId is 194 or 195 or 196 or 863 or 864 or 1931 or DutyActions.SuperbolideStatus
+                    or Mitigation.LivingDeadStatusId) break;
                 var sprint = applied.StatusId == JobActions.SprintStatus;
                 if (!HostReport.IsReported(applied.StatusId))
                 {
@@ -303,34 +320,55 @@ public sealed partial class MultiplayerManager
                     OnStartReceived(lobby.Clock);
                 break;
             case EnterMessage enter when !IsHost:
+                leftRunOnHostStreamLoss = null;
                 OnEnterReceived(enter);
                 break;
             case EnteredMessage entered when IsHost:
-                if (pendingEntered?.Remove(entered.PeerId) == true)
+                if (entered.RunId == hostRunId && pendingEntered?.Remove(entered.PeerId) == true)
+                {
+                    enteredCombatStats[entered.PeerId] = entered.Stats;
                     DiagnosticLog.Info($"[Multiplayer] {Session.NameOf(entered.PeerId)} is in the zone ({pendingEntered.Count} to go).");
+                }
                 break;
             case StartMessage start when !IsHost:
                 OnStartReceived(start.Clock);
                 break;
+            case RaiseOfferMessage offer when PeerInRun && offer.RunId == peerRunId && offer.Target == MyClaimedRole:
+                ReceiveRaiseOffer(offer);
+                break;
+            case DutyResultMessage result when PeerInRun && peerRunStarted && result.RunId == peerRunId:
+                if (result.Status is SessionStatus.Succeeded or SessionStatus.CompletedWithMistake or SessionStatus.CompletedFailed or SessionStatus.Frozen)
+                    Plugin.Game.LastRun?.ApplyHostResult(result.Status);
+                break;
+            // Reached before the End of the run this client already left: still that run's.
+            case DutyResultMessage result when !IsHost && leftRunOnHostStreamLoss is (var leftRunId, { } leftRun)
+                && result.RunId == leftRunId && ReferenceEquals(Plugin.Game.LastRun, leftRun):
+                if (result.Status is SessionStatus.Succeeded or SessionStatus.CompletedWithMistake or SessionStatus.CompletedFailed or SessionStatus.Frozen)
+                    leftRun.ApplyHostResult(result.Status);
+                break;
             case GamePacketsMessage packets when !IsHost:
                 OnGamePacketsReceived(packets);
                 break;
-            case StartCheckMessage when !IsHost:
+            case StartCheckMessage check when !IsHost:
+                peerStartCheck = check;
                 startCheckReplyWaited = 0f;
                 AnswerStartCheck(0f);
                 break;
             case StartCheckResponseMessage resp when IsHost:
                 DiagnosticLog.Info($"[Multiplayer] StartCheck reply from {Session.NameOf(resp.PeerId)}: ready={resp.Ready}{(resp.Reason is { } r ? $" ({NetGuard.Clean(r)})" : "")}.");
                 // A duplicate/stale reply, or the timeout already gave up on this peer.
-                if (pendingStartResponses == null || !pendingStartResponses.Remove(resp.PeerId)) break;
+                if (resp.RequestId != hostStartCheck?.RequestId || pendingStartResponses == null || !pendingStartResponses.Remove(resp.PeerId)) break;
                 if (!resp.Ready) startCheckFailures[resp.PeerId] = NetGuard.Clean(resp.Reason) is { Length: > 0 } cleaned ? cleaned : "not ready";
+                else if (resp.SetupHash != hostStartCheck?.SetupHash) startCheckFailures[resp.PeerId] = "scenario setup mismatch";
                 if (pendingStartResponses.Count == 0) FinishStartCheck();
                 break;
             // Ending the run beats simulating around a player who never entered.
-            case StartAbortMessage abort when IsHost:
+            case StartAbortMessage abort when IsHost && running && abort.RunId == hostRunId && Session.RoleOf(abort.PeerId) != null:
             {
                 var who = Session.NameOf(abort.PeerId);
-                var reason = $"{who} couldn't start: {NetGuard.Clean(abort.Reason)}";
+                var reason = hostScenarioStarted
+                    ? $"{who} left the run: {NetGuard.Clean(abort.Reason)}"
+                    : $"{who} couldn't start: {NetGuard.Clean(abort.Reason)}";
                 DiagnosticLog.Warn($"[Multiplayer] {reason} -- ending the run for everyone.");
                 if (Plugin.Game.World.Map.IsInInstance) Plugin.Game.Leave();
                 BroadcastRunEnded(returnedToInn: true, reason);
@@ -357,6 +395,10 @@ public sealed partial class MultiplayerManager
             case FollowMessage follow when !IsHost:
                 OnFollowReceived(follow);
                 break;
+            case EndMessage end when !IsHost && leftRunOnHostStreamLoss != null:
+                leftRunOnHostStreamLoss = null;
+                if (NetGuard.Clean(end.Reason) is { Length: > 0 } endReason) AnnounceRunEnded(endReason);
+                break;
             case EndMessage end when !IsHost:
                 OnEndReceived(end);
                 break;
@@ -366,7 +408,7 @@ public sealed partial class MultiplayerManager
                 Transmit(new PongMessage(MyPeerId, ping.SentAtMs, epoch, sent, received));
                 var ours = NetGuard.Cap(ping.StreamReceived, NetGuard.MaxSessionPeers).FirstOrDefault(c => c?.PeerId == MyPeerId);
                 if (stream?.Ping(senderPeerId, ping.StreamSent, ours) is { } askHost) Transmit(askHost);
-                if (peerRunStarted && ping.Clock is { } clock) pingClock = (clock, Time.GetTimestamp());
+                if (peerRunStarted && ping.Clock is { } clock && clock.RunId == peerRunId) pingClock = (clock, Time.GetTimestamp());
                 break;
             }
             case PeerStatusMessage status when !IsHost:
@@ -412,7 +454,7 @@ public sealed partial class MultiplayerManager
                 LobbyChanged?.Invoke();
                 break;
             // Only a seated peer can end the run for everyone.
-            case ResetRequestMessage req when IsHost && Session.RoleOf(req.PeerId) != null:
+            case ResetRequestMessage req when IsCurrentHostRun(req.RunId) && Session.RoleOf(req.PeerId) != null:
                 DiagnosticLog.Info($"[Multiplayer] {Session.NameOf(req.PeerId)} requested a reset.");
                 Plugin.Game.Reset();
                 break;

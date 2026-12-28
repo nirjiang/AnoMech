@@ -16,7 +16,7 @@ public class FruP4DarklitDragonsongJpAiTests
 
     private static readonly int Mana = new FruP4DarklitDragonsongScenario().AiStrats
         .Select((ai, index) => (ai, index))
-        .Single(s => s.ai is FruP4DarklitDragonsongJpAi)
+        .Single(s => s.ai is FruP4DarklitDragonsongJpManaAi)
         .index;
 
     [Test]

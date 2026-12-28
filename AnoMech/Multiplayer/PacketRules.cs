@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using AnoMech.Core.Game;
 using static AnoMech.Multiplayer.Delivery;
 
 namespace AnoMech.Multiplayer;
@@ -67,10 +68,12 @@ internal static class PacketRules
         [0x199] = new(Everyone),                                // EObj set state
         [0x19D] = new(Everyone),                                // EObj animation beat
         [0x1A1] = new(Everyone, ActorArg: 0),                   // helper owner
-        [0x1F9] = new(EachOwnPlayer),                           // limit break gauge
+        [ActorControl.LimitBreakGaugeCategory] = new(EachOwnPlayer, OwnPlayer: true), // limit break gauge
         [0x25F] = new(Everyone, ActorArg: 0),                   // fade out
         [0x5F9] = new(Everyone),                                // revive
         [0x5FB] = new(Everyone),                                // transform
+        [0x604] = new(Everyone, ActorArg: 2),                   // healing over time
+        [0x605] = new(Everyone, ActorArg: 2),                   // damage over time
     };
 
     public static readonly IReadOnlyDictionary<uint, ControlRule> TargetControls = new Dictionary<uint, ControlRule>

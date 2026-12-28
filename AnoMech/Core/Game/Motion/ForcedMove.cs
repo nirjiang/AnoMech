@@ -13,6 +13,10 @@ internal abstract record ForcedMove
     // its own player itself, except for a row the server sends as the push packet.
     public sealed record Knockback(Vector3 From, KnockbackRow Row) : ForcedMove;
 
+    // In to `To` by an Attract row an ActionEffect carried, which the client applies to its own
+    // player itself.
+    public sealed record Attract(Vector3 To, float DurationSeconds) : ForcedMove;
+
     // A scripted push, which no Knockback row describes: the server sends it as the push packet.
     // Along a world heading (Placement.Rotation convention)...
     public sealed record Push(float Heading, float Distance, float DurationSeconds) : ForcedMove;

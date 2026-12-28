@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.Text.Json.Serialization;
+using AnoMech.Core.Combat;
+using AnoMech.Core.Game;
 using AnoMech.Core.Game.Party;
 using AnoMech.Core.Native.Interfaces;
 using AnoMech.Core.SimObjects;
@@ -22,6 +24,8 @@ namespace AnoMech.Multiplayer;
 [JsonDerivedType(typeof(EnterMessage), "enter")]
 [JsonDerivedType(typeof(EnteredMessage), "entered")]
 [JsonDerivedType(typeof(StartMessage), "start")]
+[JsonDerivedType(typeof(DutyResultMessage), "dutyResult")]
+[JsonDerivedType(typeof(RaiseOfferMessage), "raiseOffer")]
 [JsonDerivedType(typeof(StartCheckMessage), "startCheck")]
 [JsonDerivedType(typeof(StartCheckResponseMessage), "startCheckResponse")]
 [JsonDerivedType(typeof(StartAbortMessage), "startAbort")]
@@ -147,8 +151,9 @@ public sealed record LobbyStateMessage(
 
 // The host's event clock when the message left. A peer starts its run from it instead of from
 // zero, which would leave it behind by the host's load time plus the travel time. FrameSeconds is
-// the host's average frame, part of the lead the peer takes on top.
-public sealed record RunClockState(float EventClock, float FrameSeconds);
+// the host's average frame, part of the lead the peer takes on top. RunId names the host's run,
+// which a peer's reports must carry (see PeerActionGate).
+public sealed record RunClockState(float EventClock, float FrameSeconds, long RunId = 0);
 
 public sealed record ClaimRoleMessage(Guid PeerId, PartyRole Role) : MpMessage, IPeerMessage;
 public sealed record ReleaseRoleMessage(Guid PeerId) : MpMessage, IPeerMessage;
@@ -159,31 +164,38 @@ public sealed record KickMessage(Guid PeerId, bool Banned = false) : MpMessage, 
 
 // After the start check: everyone zones in and sets the run's stage (Game.PrepareRun), answering
 // with EnteredMessage; the host starts once all have.
-public sealed record EnterMessage : MpMessage, IHostOnlyMessage;
+public sealed record EnterMessage(long RunId = 0) : MpMessage, IHostOnlyMessage;
 
-public sealed record EnteredMessage(Guid PeerId) : MpMessage, IPeerMessage;
+// Stats: the peer's damage stats at the duty's sync, null where its client couldn't work them out.
+public sealed record EnteredMessage(Guid PeerId, long RunId = 0, CombatStats? Stats = null) : MpMessage, IPeerMessage;
 
 public sealed record StartMessage(RunClockState? Clock = null) : MpMessage, IHostOnlyMessage;
 
+public sealed record DutyResultMessage(long RunId, SessionStatus Status) : MpMessage, IHostOnlyMessage;
+
+public sealed record RaiseOfferMessage(long RunId, PartyRole Target, long OfferId, PartyRole Caster) : MpMessage, IHostOnlyMessage;
+
+public sealed record RaiseDecision(long OfferId, bool Accept);
+
 // Sent before StartMessage; every claimed peer answers, so "can't start" reaches the host
 // instead of the peer's own start refusing it unseen.
-public sealed record StartCheckMessage : MpMessage, IHostOnlyMessage;
+public sealed record StartCheckMessage(long RequestId = 0, string? SetupHash = null) : MpMessage, IHostOnlyMessage;
 
-public sealed record StartCheckResponseMessage(Guid PeerId, bool Ready, string? Reason) : MpMessage, IPeerMessage;
+public sealed record StartCheckResponseMessage(Guid PeerId, bool Ready, string? Reason, long RequestId = 0, string? SetupHash = null) : MpMessage, IPeerMessage;
 
 // The start check is advisory (a host can skip it, and state changes in between), so the
 // receiver re-checks on Start; the host then ends the run for everyone and names the reason.
-public sealed record StartAbortMessage(Guid PeerId, string Reason) : MpMessage, IPeerMessage;
+public sealed record StartAbortMessage(Guid PeerId, string Reason, long RunId = 0) : MpMessage, IPeerMessage;
 
 // Peer -> host. Applied to that peer's SimNetworkPuppet and republished in the next Roles list.
 // VX/VZ: the player's own velocity over the ground, so the others' copies carry on at their pace
 // between poses and know when they stopped. Jumping: their own client has them in a jump.
-public sealed record SelfPoseMessage(Guid PeerId, float X, float Y, float Z, float Rotation, float VX, float VZ, bool Jumping) : MpMessage, IPeerMessage, IUnsequencedMessage;
+public sealed record SelfPoseMessage(Guid PeerId, float X, float Y, float Z, float Rotation, float VX, float VZ, bool Jumping, long RunId = 0) : MpMessage, IPeerMessage, IUnsequencedMessage;
 
 // The players' seats, the host's own included, where the host has them.
 public sealed record RoleState(PartyRole Role, float X, float Y, float Z, float Rotation, float VX, float VZ, bool Jumping);
 
-public sealed record RolesSnapshotMessage(List<RoleState> Roles) : MpMessage, IHostOnlyMessage, IUnsequencedMessage;
+public sealed record RolesSnapshotMessage(List<RoleState> Roles, long RunId = 0) : MpMessage, IHostOnlyMessage, IUnsequencedMessage;
 
 // One per Game.PartyMemberKilled; the recipient kills whatever holds that role locally.
 public sealed record RoleKilledMessage(PartyRole Role, string Cause) : MpMessage, IHostOnlyMessage;
@@ -197,7 +209,7 @@ public sealed record KnockbackMessage(PartyRole Role, float SourceX, float Sourc
 // Follow with a null TargetRole releases the follow.
 public sealed record TeleportMessage(PartyRole Role, float X, float Y, float Z, float Rotation) : MpMessage, IHostOnlyMessage;
 public sealed record PushMessage(PartyRole Role, float Heading, float Distance, float Speed, float DurationSeconds) : MpMessage, IHostOnlyMessage;
-public sealed record CarryMessage(PartyRole Role, float X, float Y, float Z) : MpMessage, IHostOnlyMessage;
+public sealed record CarryMessage(PartyRole Role, float X, float Y, float Z, ushort? Timeline = null) : MpMessage, IHostOnlyMessage;
 public sealed record FollowMessage(PartyRole Role, PartyRole? TargetRole, uint TargetEnemy, float Speed) : MpMessage, IHostOnlyMessage;
 
 // ReturnedToInn distinguishes Reset() (stays in-zone) from Leave() (unloads); both clear
@@ -222,7 +234,7 @@ public sealed record PeerStatusMessage(Dictionary<Guid, PeerStatusEntry> Statuse
 public sealed record SessionEndedMessage(Guid PeerId) : MpMessage, IPeerMessage;
 
 // Peer -> host. The host resets its authoritative run, which reaches everyone via EndMessage.
-public sealed record ResetRequestMessage(Guid PeerId) : MpMessage, IPeerMessage;
+public sealed record ResetRequestMessage(Guid PeerId, long RunId = 0) : MpMessage, IPeerMessage;
 
 // Peer -> host: end the run for everyone; the session stays up. SessionEndedMessage instead
 // disconnects the sender.
@@ -349,12 +361,19 @@ public sealed record UltimatePredationAiReplayStateMessage(
 
 // Peer -> host: an enemy debuff (Reprisal) applied locally; the peer's enemy doppels
 // are cosmetic, so this is how the host's enemy gets the debuff. Enemies by host entity id.
-public sealed record PeerAppliedEnemyStatusMessage(Guid PeerId, List<uint> Enemies, ushort StatusId, float Duration, ushort Param = 0) : MpMessage, IPeerMessage;
+public sealed record PeerAppliedEnemyStatusMessage(Guid PeerId, List<uint> Enemies, ushort StatusId, float Duration,
+    ushort Param = 0, long RunId = 0, List<uint>? Generations = null) : MpMessage, IPeerMessage;
 
 // Party counterpart, the peer's own role included: a peer's presses land only on its own
 // client, and the host decides who lives from the statuses on its own copies.
-public sealed record PeerAppliedRoleStatusMessage(Guid PeerId, List<PartyRole> Roles, ushort StatusId, float Duration, ushort Param = 0) : MpMessage, IPeerMessage;
+public sealed record PeerAppliedRoleStatusMessage(Guid PeerId, List<PartyRole> Roles, ushort StatusId, float Duration, ushort Param = 0, long RunId = 0) : MpMessage, IPeerMessage;
 
 // Peer -> host: a step of this player's own action (IUserActions.Acted), which the host shows on
-// the peer's seat for the rest of the party. Target names an actor as a GamePacket does.
-public sealed record ActedMessage(Guid PeerId, PlayerActionStep Step, ActionType ActionType, uint ActionId, uint Target, float CastSeconds) : MpMessage, IPeerMessage;
+// the peer's seat for the rest of the party. Target names an actor as a GamePacket does. RunId and
+// PressSeq: the host's run it was sent in and this press's number in it (see PeerActionGate).
+// SourceSeq: the press's own request to its client (ActionManager's sequence), which the host's
+// effect for it answers; 0 for a swing.
+public sealed record ActedMessage(Guid PeerId, PlayerActionStep Step, ActionType ActionType, uint ActionId, uint Target, float CastSeconds,
+    long RunId = 0, uint PressSeq = 0, ushort SourceSeq = 0, uint TargetGeneration = 0, float? PressClock = null, bool WaitsForEffect = false, byte Combo = 0,
+    float? GroundX = null, float? GroundY = null, float? GroundZ = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] RaiseDecision? Raise = null) : MpMessage, IPeerMessage;

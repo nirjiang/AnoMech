@@ -1,10 +1,10 @@
 {
-    "Author": "Yoruha",
-    "Name": "AnoMech (custom)",
+    "Author": "Anomek",
+    "Name": "AnoMech",
     "MinimumDalamudVersion": "15.0.3.5",
     "Punchline": "Another FFXIV mechanics simulator. Go to an inn and start practice.",
-    "Description": "Spawns fake party members and bosses client-side so you can practice raid mechanics without a full party.",
-    "RepoUrl": "https://github.com/anomek/AnoMech",
+    "Description": "Spawns fake party members and bosses client-side so you can practice raid mechanics without a full party.\n自製修改版",
+    "RepoUrl": "https://github.com/nirjiang/AnoMech",
     "IconUrl": "https://raw.githubusercontent.com/anomek/AnoMech/master/images/icon.png",
     "Tags": [
         "top",

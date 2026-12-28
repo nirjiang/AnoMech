@@ -16,7 +16,7 @@ public class FruP2LightRampantJpAiTests
 
     private static readonly int Mana = new FruP2LightRampantScenario().AiStrats
         .Select((ai, index) => (ai, index))
-        .Single(s => s.ai is FruP2LightRampantJpAi)
+        .Single(s => s.ai is FruP2LightRampantJpManaAi)
         .index;
 
     private static readonly PartyRole[] ClockwiseFromH1 =

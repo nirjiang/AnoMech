@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using AnoMech.Core.Combat;
 using AnoMech.Core.Native.Implementations;
 using AnoMech.Core.Native.Interfaces;
 using AnoMech.Core.SimObjects;
@@ -285,7 +286,7 @@ internal static unsafe class JobActions
         [16162] = [Status(2686, 10f)],                      // Burst Strike → Ready to Blast
         [16163] = [Status(3839, 10f)],                      // Fated Circle → Ready to Raze
         // mitigation:
-        [16152] = [Status(1836, 10f)],                      // Superbolide
+        [DutyActions.Superbolide] = [Status(DutyActions.SuperbolideStatus, 10f)],
         [16148] = [Status(3838, 15f)], [36935] = [Status(3838, 15f)],   // Nebula / Great Nebula → Great Nebula
         [16140] = [Status(1832, 20f)],                      // Camouflage
         [16160] = [TargetStatus(1839, 15f)],                // Heart of Light
@@ -296,7 +297,9 @@ internal static unsafe class JobActions
         [7531] = [Status(1191, 20f)],   // Rampart
         [7535] = [EnemyStatus(1193, 15f)],   // Reprisal
 
-        // Tank LB3
+        // Tank limit breaks
+        [197]   = [TargetStatus(194, 10f)],   // Shield Wall
+        [198]   = [TargetStatus(195, 15f)],   // Stronghold
         [199]   = [TargetStatus(196, 8f)],    // Last Bastion
         [4240]  = [TargetStatus(863, 8f)],    // Land Waker
         [4241]  = [TargetStatus(864, 8f)],    // Dark Force
@@ -663,7 +666,7 @@ internal static unsafe class JobActions
         [1870] = [ActionId(90)], [3845] = [ActionId(36953)], [3844] = [ActionId(7400)], [3846] = [ActionId(36956)],
         // MNK
         [2513] = [AnyWeaponskill()], [3843] = [ActionId(36950)], [3842] = [ActionId(36949)], [3841] = [ActionId(36944)],
-        [107] = [AnyWeaponskill()], [108] = [AnyWeaponskill()], [109] = [AnyWeaponskill()], // one form at a time: the weaponskill re-grants its own
+        [107] = [AnyWeaponskill()], [108] = [AnyWeaponskill()], [109] = [AnyWeaponskill()],
         // NIN
         [3851] = [ActionId(36961)], [2690] = [ActionId(25777), ActionId(25778)], [2689] = [ActionId(7402), ActionId(36960)],
         [2723] = [ActionId(25774)], [3850] = [ActionId(36959), ActionId(36960)], [3848] = [ActionId(36958), ActionId(2258), ActionId(16489)],
@@ -680,7 +683,7 @@ internal static unsafe class JobActions
         [1234] = [ActionId(7510)], [1235] = [ActionId(7511)], [1238] = [ActionId(25855), ActionId(25856), ActionId(16526)],
         [3877] = [ActionId(37006)], [3876] = [ActionId(37005)], [3878] = [ActionId(37007)],
         // MCH
-        [851] = [AnyWeaponskill()], [2688] = [ActionId(36978), ActionId(16497)],
+        [851] = [AnyWeaponskill(except: DutyActions.FullMetalField)], [2688] = [ActionId(36978), ActionId(16497)],
         [3864] = [ActionId(17209)], [3866] = [ActionId(36982)], [3865] = [ActionId(36981)], [1946] = [ActionId(16766)], // Wildfire consumed by Detonator
         // BRD
         [3861] = [ActionId(7409), ActionId(16494), ActionId(36974)], [1407] = [ActionId(7409), ActionId(16494), ActionId(36974)],
@@ -726,7 +729,7 @@ internal static unsafe class JobActions
         [3681] = [ActionId(34681)], [3679] = [ActionId(34688)], [4103] = [ActionId(34676)], [4104] = [ActionId(34677)], [3686] = [ActionId(34686)],
         // stack-decrement / any-GCD consumers (rely on the AddStatus(-1) consume above):
         [1368] = [ActionId(7384), ActionId(16458), ActionId(16459), ActionId(25748), ActionId(25749), ActionId(25750)], // Requiescat: empowered casts / Blades
-        [1954] = [AnyWeaponskill()],   // Bunshin: one stack per weaponskill
+        [1954] = [AnyWeaponskill(except: 25774)],   // Bunshin: one stack per weaponskill; the 7.58 replays keep all five through a Phantom Kamaitachi
         [3875] = [ActionId(7527), ActionId(7528), ActionId(7529), ActionId(45960), ActionId(45961), ActionId(45962), ActionId(7530), ActionId(37002), ActionId(37003)],  // Magicked Swordplay: enchanted melee
         [110]  = [AnyWeaponskill()],   // Perfect Balance: one stack per weaponskill
         [3688] = [AnyGcd()],           // Hyperphantasia: one stack per pictomancy GCD
@@ -734,22 +737,90 @@ internal static unsafe class JobActions
 
     public static bool Knows(uint actionId) => Actions.ContainsKey(actionId);
 
-    // What the action does, whoever used it.
-    public static void ApplyEffects(SimCharacter caster, uint actionId, ulong targetId, System.Random rng)
+    // The rows a duty ledger's own copy of a hit-changing status follows: what a press grants its caster,
+    // and whether it spends the status.
+    internal static IEnumerable<StatusEffect> CasterStatuses(uint actionId)
+    {
+        if (!Actions.TryGetValue(actionId, out var effects)) yield break;
+        foreach (var effect in effects)
+            foreach (var granted in Granted(effect))
+                if (granted is StatusEffect status) yield return status;
+    }
+
+    internal static bool Spends(ushort statusId, uint actionId)
+    {
+        if (!StatusClearedOnAction.TryGetValue(statusId, out var predicates)) return false;
+        foreach (var predicate in predicates)
+            if (predicate.Matches(actionId)) return true;
+        return false;
+    }
+
+    // What the action does, whoever used it. keep: statuses something else grants, as a duty's ledger does.
+    public static void ApplyEffects(SimCharacter caster, uint actionId, ulong targetId, System.Random rng, System.Func<ushort, bool>? keep = null)
     {
         if (!Natives.UserActions.Enabled && !AlwaysResolved.Contains(actionId)) return;
         if (LimitBreakHandler.IsLimitBreak(actionId) && Plugin.Game?.World.Party is { } party)
             LimitBreakHandler.Resolve(party, caster, actionId);
+        ApplyAccepted(caster, actionId, targetId, rng, keep);
+    }
+
+    // A press a duty's ledger accepted: it applies with the module off too, bar the job gauge, which only
+    // the module maintains. The ledger resolves its limit breaks itself.
+    internal static void ApplyAccepted(SimCharacter caster, uint actionId, ulong targetId, System.Random rng, System.Func<ushort, bool>? keep = null)
+    {
         if (!Actions.TryGetValue(actionId, out var effects)) return;
         var ctx = new ActionContext(actionId, targetId, caster, rng);
-        foreach (var effect in effects) effect.Apply(ctx);
+        foreach (var effect in effects)
+        {
+            if (effect is UnlocksEffect gated && !gated.Unlocked(ctx)) continue;
+            foreach (var granted in Granted(effect))
+            {
+                if (granted is GaugeEffect or SetGaugeEffect && !Natives.UserActions.Enabled) continue;
+                if (granted is not StatusEffect status || keep?.Invoke(status.StatusId) != true) granted.Apply(ctx);
+            }
+        }
     }
+
+    // An Unlocks(...) row stands for what it wraps.
+    private static IEnumerable<IActionEffect> Granted(IActionEffect effect) => effect is UnlocksEffect gated ? gated.Inner : [effect];
 
     public static void ApplyAutoAttack(SimCharacter caster, uint actionId, ulong targetId, System.Random rng)
         => ApplyJobEffects(AutoAttacks, caster, actionId, targetId, rng);
 
     public static void ApplyStartingResources(SimCharacter caster, System.Random rng)
         => ApplyJobEffects(StartingResources, caster, 0, 0, rng);
+
+    internal static void SetPracticeResources(JobId job, float percent)
+    {
+        ResourceGauge[] gauges = job switch
+        {
+            JobId.Paladin => [PldOath],
+            JobId.Warrior => [WarBeast],
+            JobId.DarkKnight => [DrkBlood],
+            JobId.Gunbreaker => [GnbCartridge],
+            JobId.Monk => [MnkChakra],
+            JobId.Dragoon => [DrgFocus],
+            JobId.Ninja => [NinNinki, NinKazematoi],
+            JobId.Samurai => [SamKenki, SamMeditation],
+            JobId.Reaper => [RprSoul, RprShroud],
+            JobId.Viper => [VprSerpentOffering, VprRattlingCoil],
+            JobId.Bard => [BrdSoulVoice],
+            JobId.Machinist => [MchHeat, MchBattery],
+            JobId.Dancer => [DncEsprit, DncFeathers],
+            JobId.BlackMage => [BlmPolyglot],
+            JobId.RedMage => [RdmWhite, RdmBlack],
+            JobId.Pictomancer => [PctPalette, PctPaint],
+            JobId.WhiteMage => [WhmLily, WhmBloodLily],
+            JobId.Scholar => [SchAetherflow],
+            JobId.Sage => [SgeAddersgall, SgeAddersting],
+            _ => [],
+        };
+        if (gauges.Length == 0) return;
+        using var edit = JobGaugeEdit.Begin();
+        if (edit.Gauge == null) return;
+        foreach (var gauge in gauges)
+            gauge.Write(edit.Gauge, (int)System.MathF.Round(gauge.Max * System.Math.Clamp(percent, 0f, 100f) / 100f));
+    }
 
     private static void ApplyJobEffects(Dictionary<JobId, IActionEffect[]> table, SimCharacter caster, uint actionId, ulong targetId, System.Random rng)
     {
@@ -761,11 +832,13 @@ internal static unsafe class JobActions
     // Consumes one stack of every status the given action clears — `AddStatus(id, 0, -1)`
     // decrements a stacking buff (Requiescat, Meikyo…) and despawns a plain proc (Stacks 0
     // → 0 → removed), so both cases fall out of one call.
-    public static void ClearStatuses(SimPlayer player, uint actionId)
+    // keep: statuses something else spends, as a duty's ledger does Eukrasia.
+    public static void ClearStatuses(SimPlayer player, uint actionId, System.Func<ushort, bool>? keep = null)
     {
         foreach (var (statusId, predicates) in StatusClearedOnAction)
-            foreach (var predicate in predicates)
-                if (predicate.Matches(actionId)) { player.AddStatus(statusId, 0f, -1); break; }
+            if (keep?.Invoke(statusId) != true)
+                foreach (var predicate in predicates)
+                    if (predicate.Matches(actionId)) { player.AddStatus(statusId, 0f, -1); break; }
     }
 
     // (job, Action-sheet PrimaryCostType) → the gauge(s) an action spends; PrimaryCostValue is
@@ -805,8 +878,8 @@ internal static unsafe class JobActions
 
     public static void ApplyCost(uint actionId)
     {
-        var sheet = Plugin.DataManager.GetExcelSheet<Lumina.Excel.Sheets.Action>();
-        if (!sheet.TryGetRow(actionId, out var row)) return;
+        var sheet = Plugin.DataManager?.GetExcelSheet<Lumina.Excel.Sheets.Action>();
+        if (sheet is null || !sheet.TryGetRow(actionId, out var row)) return;
         if (!CostGauges.TryGetValue((PlayerJob.Current, (uint)row.PrimaryCostType), out var gauges)) return;
         int amount = row.PrimaryCostValue;
         if (amount <= 0) return;
@@ -825,6 +898,6 @@ internal static unsafe class JobActions
     private static IActionEffect Unlocks(uint actionId, params IActionEffect[] inner) => new UnlocksEffect(actionId, inner);
 
     private static IActionPredicate ActionId(uint id) => new ActionIdPredicate(id);
-    private static IActionPredicate AnyWeaponskill() => new AnyWeaponskillPredicate();
+    private static IActionPredicate AnyWeaponskill(uint except = 0) => new AnyWeaponskillPredicate(except);
     private static IActionPredicate AnyGcd() => new AnyGcdPredicate();
 }

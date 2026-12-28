@@ -48,7 +48,7 @@ public sealed partial class MultiplayerManager
         var player = Plugin.Game.World.Party.Player;
         if (player == null) return;
         var pose = new SelfPoseMessage(MyPeerId, player.Position.X, player.Position.Y, player.Position.Z, player.Rotation,
-            ownVelocity.X, ownVelocity.Z, Natives.PlayerInput.IsJumping);
+            ownVelocity.X, ownVelocity.Z, Natives.PlayerInput.IsJumping, peerRunId);
         if (pose == lastSelfPose && NowMs - lastSelfPoseMs < PoseRefreshMs) return;
         lastSelfPose = pose;
         lastSelfPoseMs = NowMs;
@@ -57,25 +57,29 @@ public sealed partial class MultiplayerManager
 
     public void ReportAppliedEnemyStatus(IReadOnlyList<SimEnemy> enemies, ushort statusId, float duration, ushort param)
     {
-        if (IsHost || relay is not { IsConnected: true } || replay is null || enemies.Count == 0) return;
-        var hostIds = enemies.Select(replay.HostActorOf).Where(id => id != PacketActor.None).ToList();
+        if (!PeerInRun || !peerRunStarted || relay is not { IsConnected: true } || replay is null || enemies.Count == 0) return;
+        var hostIds = enemies.Select(replay.HostActorOf).Where(id => id != PacketActor.None).Take(NetGuard.MaxReportedEnemies).ToList();
         if (hostIds.Count == 0) return;
         DiagnosticLog.Info($"[Multiplayer] Peer: reporting applied status {statusId} on the host's enemies [{string.Join(",", hostIds.Select(id => $"0x{id:X}"))}].");
-        _ = Send(new PeerAppliedEnemyStatusMessage(MyPeerId, hostIds, statusId, duration, param));
+        _ = Send(new PeerAppliedEnemyStatusMessage(MyPeerId, hostIds, statusId, duration, param, peerRunId,
+            hostIds.Select(replay.NpcGeneration).ToList()));
     }
 
     public void ReportAppliedRoleStatus(IReadOnlyList<PartyRole> roles, ushort statusId, float duration, ushort param)
     {
-        if (IsHost || relay is not { IsConnected: true } || roles.Count == 0) return;
+        if (!PeerInRun || !peerRunStarted || relay is not { IsConnected: true } || roles.Count == 0) return;
         DiagnosticLog.Info($"[Multiplayer] Peer: reporting applied status {statusId} on roles [{string.Join(",", roles)}] to host.");
-        _ = Send(new PeerAppliedRoleStatusMessage(MyPeerId, roles.ToList(), statusId, duration, param));
+        _ = Send(new PeerAppliedRoleStatusMessage(MyPeerId, roles.ToList(), statusId, duration, param, peerRunId));
     }
 
     // ---- Host: applying a peer's reported pose to their puppet -------------
 
+    private bool IsCurrentHostRun(long runId)
+        => IsHost && running && hostScenarioStarted && !restartAfterWipe && runId == hostRunId;
+
     private void OnSelfPoseReceived(SelfPoseMessage msg)
     {
-        if (!IsHost) return;
+        if (!IsCurrentHostRun(msg.RunId)) return;
         if (Session.RoleOf(msg.PeerId) is not { } role)
         {
             DiagnosticLog.Debug($"[Multiplayer] SelfPose from {msg.PeerId} but they hold no claimed role -- dropping.");
@@ -98,6 +102,8 @@ public sealed partial class MultiplayerManager
     private void OnEnterReceived(EnterMessage msg)
     {
         if (IsHost) return;
+        if (running && msg.RunId == peerRunId) return;
+        BeginPeerActionRun(msg.RunId);
         if (MyClaimedRole is not { } myRole)
         {
             DiagnosticLog.Warn("[Multiplayer] Host is entering the run, but I never claimed a role -- ignoring.");
@@ -156,7 +162,7 @@ public sealed partial class MultiplayerManager
         {
             // Ended while the entry was queued: what the end would have done had it come after.
             if (refusal != null) return;
-            if (end == false) Plugin.Game.Reset();
+            if (end == false) ResetPeerRun();
             else if (Plugin.Game.World.Map.IsInInstance) LeavePeerStay();
             return;
         }
@@ -173,7 +179,7 @@ public sealed partial class MultiplayerManager
         DiagnosticLog.Info("[Multiplayer] Peer is in the zone with the party seated -- telling the host.");
         foreach (var packet in earlyPackets) replay?.Apply(packet);
         earlyPackets.Clear();
-        _ = Send(new EnteredMessage(MyPeerId));
+        _ = Send(new EnteredMessage(MyPeerId, peerRunId, Natives.Zone.SyncedCombatStats()));
     }
 
     // Idempotent: a fresh start delivers both LobbyState(Started) and StartMessage. A peer that
@@ -181,7 +187,7 @@ public sealed partial class MultiplayerManager
     // it never got. A lobby broadcast from before the host's run is up carries no clock.
     private void OnStartReceived(RunClockState? clock)
     {
-        if (IsHost || peerRunStarted || clock is null) return;
+        if (IsHost || peerRunStarted || clock is null || clock.RunId != peerRunId) return;
         if (!running || !peerEnteredInstance || peerRunParams is not { } p) return;
         peerRunStarted = true;
         peerRunStartPending = true;
@@ -193,8 +199,8 @@ public sealed partial class MultiplayerManager
     // The clock syncs to the host's once the run is up: starting it sets it to zero.
     private void OnPeerStartResolved(string? refusal, RunClockState clock, long receivedAt)
     {
+        if (!running || clock.RunId != peerRunId) return;
         peerRunStartPending = false;
-        if (!running) return;
         if (refusal != null)
         {
             running = false;
@@ -205,7 +211,7 @@ public sealed partial class MultiplayerManager
         hostClockReceivedAt = receivedAt;
         eventClockSynced = false;
         pingClock = null;
-        DiagnosticLog.Info("[Multiplayer] Peer's run is up -- applying the host's packets and sending SelfPose.");
+        DiagnosticLog.Info($"[Multiplayer] Peer's run is up (host run {peerRunId}, run #{Plugin.Game.LastRun?.RunNumber}) -- applying the host's packets and sending SelfPose.");
         lastSelfPose = null;
         peerNatives?.TagSeats(Plugin.Game.World.Party, RemoteSeats());
         TagBotSeats();
@@ -222,7 +228,11 @@ public sealed partial class MultiplayerManager
             return;
         }
         if (!Plugin.Game.World.Map.IsInInstance) return;
-        foreach (var packet in packets) replay.Apply(packet);
+        foreach (var packet in packets)
+        {
+            replay.Apply(packet);
+            OnStarryMuseAnswered(packet);
+        }
     }
 
     // Everything the stay put on this client goes before the zone does: the natives the teardown
@@ -236,13 +246,15 @@ public sealed partial class MultiplayerManager
         peerNatives = null;
         peerEnteredInstance = false;
         peerRunStarted = false;
+        peerResetPending = false;
+        BeginPeerActionRun(0);
         if (Plugin.Game.World.Map.IsInInstance) Plugin.Game.Leave();
     }
 
     // The players' seats as the host has them; a bot's seat moves with its packets instead.
     private void OnRolesSnapshotReceived(RolesSnapshotMessage snap)
     {
-        if (!PeerInRun) return;
+        if (!PeerInRun || snap.RunId != peerRunId) return;
         foreach (var r in NetGuard.Cap(snap.Roles, Enum.GetValues<PartyRole>().Length))
             if (r.Role != MyClaimedRole && Plugin.Game.World.Party.Get(r.Role) is SimNetworkPuppet puppet
                 && NetGuard.TryPosition(r.X, r.Y, r.Z, out var position))
@@ -270,7 +282,7 @@ public sealed partial class MultiplayerManager
     {
         if (!PeerInRun) return;
         if (!NetGuard.TryPosition(msg.X, msg.Y, msg.Z, out var destination)) return;
-        OwnMember(msg.Role, "Carry")?.CarryTo(destination);
+        OwnMember(msg.Role, "Carry")?.CarryTo(destination, msg.Timeline);
     }
 
     private void OnPushReceived(PushMessage msg)
@@ -323,6 +335,8 @@ public sealed partial class MultiplayerManager
         if (NetGuard.Clean(msg.Reason) is { Length: > 0 } reason) AnnounceRunEnded(reason);
         running = false;
         peerRunStarted = false;
+        peerRunStartPending = false;
+        BeginPeerActionRun(0);
         StopDebugBotReplay();
         replay?.Clear();
         // Leave() assumes a zone was entered: an end that beats our queued entry is acted on by
@@ -335,6 +349,14 @@ public sealed partial class MultiplayerManager
         }
         if (!Plugin.Game.World.Map.IsInInstance) return;
         if (msg.ReturnedToInn) LeavePeerStay();
-        else Plugin.Game.Reset();
+        else ResetPeerRun();
+    }
+
+    private void ResetPeerRun()
+    {
+        // End and the next Enter can arrive in the same frame. Wait until the deferred
+        // teardown completes before scheduling the new stage on this client.
+        peerResetPending = true;
+        Plugin.Game.Reset(() => peerResetPending = false);
     }
 }

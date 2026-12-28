@@ -40,7 +40,8 @@ internal sealed class EnemyActionHandler(SimCharacter caster, SimCast cast, SimW
         var castTime = action.Cast.CastSecondsOverride ?? MathF.Max(0f, sheetCastTime - CastSpec.ActionEffectOffset);
         // Only a ground-target action goes out without a target; any other action aimed at a point
         // still targets its caster, or the client never applies the effect (no flytext until despawn).
-        GameObjectId? castTarget = location is not null && sheetRow?.TargetArea == true ? null : (target ?? caster).GameObjectId;
+        GameObjectId? castTarget = action.Cast.AnimateOnCaster ? caster.GameObjectId
+            : location is not null && sheetRow?.TargetArea == true ? null : (target ?? caster).GameObjectId;
         DiagnosticLog.Info(
             $"[EnemyAction] Cast: {Natives.Data.ActionName(id)} ({id}) by {CasterName} from ({caster.Position.X:F1},{caster.Position.Z:F1}) castSeconds={castTime:F2}.");
 
@@ -53,7 +54,7 @@ internal sealed class EnemyActionHandler(SimCharacter caster, SimCast cast, SimW
         }
 
         // Resolve goes first: an instant action runs both inline, and the ActionEffect carries the hits.
-        var delivery = new Delivery();
+        var delivery = new Delivery { Drop = action.DropUnreleasedIf };
         var resolveAt = castTime + action.Timing.ResolveSnapshotOffset;
         var releaseAt = action.Cast.CastSecondsOverride is { } bar ? bar + CastSpec.ActionEffectOffset : sheetCastTime;
         if (action.Effects.Count > 0)
@@ -72,10 +73,10 @@ internal sealed class EnemyActionHandler(SimCharacter caster, SimCast cast, SimW
         });
     }
 
-    // False when nothing was on its bar.
-    public bool CancelCast(CastCancelReason reason)
+    // Normally interrupts only a cast on its bar. A phase change can also drop the pending release.
+    public bool CancelCast(CastCancelReason reason, bool includePendingRelease = false)
     {
-        if (casting is not { } handle) return false;
+        if ((includePendingRelease ? releasing : casting) is not { } handle) return false;
         casting = null;
         if (releasing == handle) releasing = null;
         handle.Cancelled();
@@ -96,6 +97,11 @@ internal sealed class EnemyActionHandler(SimCharacter caster, SimCast cast, SimW
     // CharacterManager null-derefs ApplyAll.
     private void Release(EnemyAction action, SimCharacter? target, Vector3? location, GameObjectId? castTarget, byte animationVariation, Delivery delivery)
     {
+        if (delivery.Drop?.Invoke() == true)
+        {
+            delivery.Dropped = true;
+            return;
+        }
         var id = action.ActionId;
         if (target == caster) target = null;
         var aim = location ?? target?.Position;
@@ -108,12 +114,14 @@ internal sealed class EnemyActionHandler(SimCharacter caster, SimCast cast, SimW
             else
                 caster.Face(target.Position);
         }
-        var outcomes = delivery.Outcomes.Where(o => o.Damage is not null || o.Push is not null || o.Dodged || o.StatusGains.Count > 0).ToList();
+        var outcomes = delivery.Outcomes.Where(o => o.Damage is not null || o.SetHp is not null || o.Push is not null || o.Attract is not null || o.Dodged || o.Marked || o.StatusGains.Count > 0).ToList();
         var listed = new List<SimCharacter>();
-        if (target is not null) listed.Add(target);
+        if (target is not null && !action.Cast.AnimateOnCaster) listed.Add(target);
+        if (action.Cast.IncludeCasterInEffectTargets) listed.Add(caster);
         listed.AddRange(outcomes.Select(o => o.Target));
         var targets = new List<ActionEffectTarget>();
         var confirmations = new List<(SimCharacter Target, byte Index)>();
+        var statusConfirmations = new List<(SimCharacter Target, byte Index, SimStatus Status, uint Applications)>();
         foreach (var who in listed.Distinct())
         {
             if (!Natives.BattleCharas.IsInCharacterManager(who.GameObjectId.ObjectId)) continue;
@@ -124,34 +132,50 @@ internal sealed class EnemyActionHandler(SimCharacter caster, SimCast cast, SimW
                 effects.Add(ActionEffectEntry.Damage(damage.Amount, damage.Kind.AttackType()));
                 confirmations.Add((who, (byte)targets.Count));
             }
+            else if (outcome?.SetHp is { } hp)
+            {
+                effects.Add(ActionEffectEntry.SetHp((ushort)hp));
+                confirmations.Add((who, (byte)targets.Count));
+            }
             // A push that deals nothing still gets a typeless zero hit, and no EffectResult; an
             // NPC's gets only its Knockback entry.
             else if (outcome?.Push is not null && who is ISimPartyMember)
                 effects.Add(ActionEffectEntry.Damage(0, 0));
             else if (outcome?.Dodged == true)
                 effects.Add(ActionEffectEntry.Dodge());
-            foreach (var (statusId, entryParam) in outcome?.StatusGains.Take(MaxEffectsPerTarget - 3) ?? [])
-                effects.Add(ActionEffectEntry.StatusGain(statusId, entryParam));
+            // Ahead of the status gains, as FRU's 40232 sends it.
+            if (outcome?.Attract is { } attract)
+                effects.Add(ActionEffectEntry.Attract(attract.Id));
+            foreach (var (statusId, entryParam, entryParam2) in outcome?.StatusGains.Take(MaxEffectsPerTarget - 3) ?? [])
+                effects.Add(ActionEffectEntry.StatusGain(statusId, entryParam, entryParam2));
+            if (outcome?.FullConfirm is { } full) statusConfirmations.Add((who, (byte)targets.Count, full.Status, full.Applications));
             if (outcome?.Push?.KnockbackRow is { } row)
                 effects.Add(ActionEffectEntry.Knockback(row));
             effects.Add(ActionEffectEntry.ActionMarker(id));
             targets.Add(new ActionEffectTarget(who.GameObjectId, effects));
         }
+        foreach (var run in delivery.BeforeRelease) run();
         delivery.Sequence = cast.NativeActionEffect(
             id, action.Cast.AnimationLock, (ushort)id, animationVariation, ActionType.Action, 0,
             rotation: caster.Rotation + action.Cast.Rotation, position: aim ?? caster.Position, animationTargetId: castTarget, targets: targets);
         delivery.Confirmations = confirmations;
         if (delivery.ImpactDue) ConfirmDamage(delivery);
+        if (action.Timing.StatusConfirmDelays is { } delays)
+            foreach (var (who, index, status, applications) in statusConfirmations.Where(c => c.Index < delays.Count))
+                Schedule(delays[index], () => ConfirmStatus(delivery.Sequence, who, index, status, applications));
     }
 
     private void Resolve(EnemyAction action, SimCharacter? target, Vector3? location, Delivery delivery, float releaseDelay)
     {
+        // The boss fell: no new snapshot. What an earlier one already scheduled still lands.
+        if (world.Combat is { ActionsOver: true }) return;
         var party = world.Party;
         var origin = target is not null && target != caster && IsDirectional(action)
             ? caster.Placement().Face(target.Position)
             : target?.Placement()
               ?? (location is { } at ? new Placement(at, caster.Rotation) : caster.Placement());
-        var ctx = new EnemyActionContext(action, caster, target, origin, party, releaseDelay);
+        var combat = world.Combat;
+        var ctx = new EnemyActionContext(action, caster, target, origin, party, releaseDelay) { Combat = combat };
 
         // A party member's own action never hits them.
         IReadOnlyList<SimCharacter> hits = IsSingleTarget(action)
@@ -175,13 +199,30 @@ internal sealed class EnemyActionHandler(SimCharacter caster, SimCast cast, SimW
         world.SimEvents.Raise(new ActionResolved(action, caster, origin, hits, ctx.NpcHits, hits.Where(ctx.IsKilled).ToList(), releaseDelay));
 
         delivery.Outcomes = ctx.Outcomes;
+        delivery.BeforeRelease = ctx.BeforeReleaseRuns;
+        void After(float delay, Action run) => Schedule(delay, () =>
+        {
+            if (!delivery.Dropped) run();
+        });
+        // Ahead of ConfirmDamage, which sends the HP the hit left.
+        foreach (var (who, amount) in ctx.NumericHits)
+            After(action.Timing.DamageDelay, () => combat!.Commit(who, amount));
+        foreach (var outcome in ctx.Outcomes)
+            if (outcome.SetHp is { } hp)
+                After(action.Timing.DamageDelay, () => combat?.SetHp(outcome.Target, hp));
         // Ahead of the deaths it shares a time with, so the killing hit lands on a living target.
-        if (ctx.Outcomes.Any(o => o.Damage is not null))
-            Schedule(action.Timing.DamageDelay, () => ConfirmDamage(delivery));
+        if (ctx.Outcomes.Any(o => o.Damage is not null || o.SetHp is not null))
+            After(action.Timing.DamageDelay, () => ConfirmDamage(delivery));
+        foreach (var (who, _) in ctx.NumericHits)
+            After(action.Timing.DamageDelay, () =>
+            {
+                // An explicit kill below already reports this target for this resolve.
+                if (!Plugin.Game.KeepGoing || !ctx.IsKilled(who)) combat!.DieIfAtZero(who, action);
+            });
         foreach (var (status, revealAt) in ctx.HiddenStatuses)
-            Schedule(revealAt, status.Reveal);
+            After(revealAt, status.Reveal);
         foreach (var (who, statusId) in ctx.ImpactRemovals)
-            Schedule(action.Timing.DamageDelay, () =>
+            After(action.Timing.DamageDelay, () =>
             {
                 if (who.IsAlive()) who.RemoveStatus(statusId);
             });
@@ -191,7 +232,7 @@ internal sealed class EnemyActionHandler(SimCharacter caster, SimCast cast, SimW
             if (outcome.Push is { } push)
             {
                 // A player's client slides itself by the row; an NPC goes as far as the server lets it.
-                Schedule(push.Delay ?? action.Timing.DamageDelay, () =>
+                After(push.Delay ?? action.Timing.DamageDelay, () =>
                 {
                     if (push.KnockbackRow is { } row && who is ISimPartyMember) who.Knockback(push.From, row);
                     else if (push.Speed > 0f)
@@ -201,8 +242,17 @@ internal sealed class EnemyActionHandler(SimCharacter caster, SimCast cast, SimW
                     }
                 });
             }
+            if (outcome.Attract is { } attractRow)
+                After(action.Timing.DamageDelay, () =>
+                {
+                    if (who.IsAlive() && attractRow.DrawnTo(who.Position, who.HitboxRadius, caster.Position, caster.HitboxRadius) is { } to)
+                        who.AttractTo(to, Vector3.Distance(who.Position, to) / attractRow.Speed);
+                });
             if (outcome.Killed)
-                Schedule(action.Timing.DamageDelay, () => who.Die(action.ActionId, Explain(action.DeathExplanation, outcome.Explanation)));
+                After(action.Timing.DamageDelay, () =>
+                {
+                    if (combat is not { Closed: true }) who.Die(action.ActionId, Explain(action.DeathExplanation, outcome.Explanation));
+                });
         }
     }
 
@@ -255,6 +305,16 @@ internal sealed class EnemyActionHandler(SimCharacter caster, SimCast cast, SimW
                 chara.ReceiveEffectResult(delivery.Sequence, index, chara.Health);
     }
 
+    // A status gain's Full EffectResult, writing the slot the status list already shows it in; one removed,
+    // refreshed or reacquired by then, or on a holder no longer alive, gets none.
+    private static void ConfirmStatus(uint sequence, SimCharacter who, byte index, SimStatus status, uint applications)
+    {
+        if (sequence == 0 || !who.IsAlive() || !status.IsActive || status.Applications != applications || status.Slot < 0
+            || who.Proxy is not { Exists: true } chara) return;
+        chara.ReceiveEffectResult(sequence, index, chara.Health, clearedStatusSlot: (byte)status.Slot,
+            fullStatus: new StatusSlot(status.StatusId, status.Stacks, status.RemainingTime, (status.ShownSource ?? status.SourceObject).ObjectId));
+    }
+
     // Resolve's outcomes, for the ActionEffect; the ActionEffect's ids, for the EffectResults.
     private sealed class Delivery
     {
@@ -262,6 +322,9 @@ internal sealed class EnemyActionHandler(SimCharacter caster, SimCast cast, SimW
         public uint Sequence;
         public IReadOnlyList<(SimCharacter Target, byte Index)> Confirmations = [];
         public bool ImpactDue;
+        public IReadOnlyList<Action> BeforeRelease = [];
+        public Func<bool>? Drop;
+        public bool Dropped;
     }
 
     // Anything due now runs inline: an instant action resolves inside the Cast() call, so casts

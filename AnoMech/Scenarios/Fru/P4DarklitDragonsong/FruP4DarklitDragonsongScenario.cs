@@ -20,7 +20,7 @@ public sealed class FruP4DarklitDragonsongScenario : IScenario
     public string Name => "Darklit Dragonsong";
     public IPhase Phase => FruZone.P4;
 
-    public IReadOnlyList<IScenarioAi> AiStrats => [new FruP4DarklitDragonsongAi(playerBaitsSomberDance: false), new FruP4DarklitDragonsongAi(playerBaitsSomberDance: true), new FruP4DarklitDragonsongJpAi()];
+    public IReadOnlyList<IScenarioAi> AiStrats => [new FruP4DarklitDragonsongAi(playerBaitsSomberDance: false), new FruP4DarklitDragonsongAi(playerBaitsSomberDance: true), new FruP4DarklitDragonsongJpManaAi()];
 
     public void DrawSettings() => settingsWindow.Draw();
     public object SettingsOverrides => settingsWindow.Overrides;
@@ -203,7 +203,7 @@ public sealed class FruP4DarklitDragonsongScenario : IScenario
     {
         if (fragmentBroken || fragment is null || !resolved.NpcHits.Contains(fragment) || FragmentSurvives.Contains(resolved.Action.ActionId)) return;
         fragmentBroken = true;
-        world.Fail($"{Natives.Data.ActionName(resolved.Action.ActionId)} hit the Fragment of Fate");
+        world.ReportMistake($"{Natives.Data.ActionName(resolved.Action.ActionId)} hit the Fragment of Fate", fragment);
     }
 
     private List<SimCharacter> Waters()

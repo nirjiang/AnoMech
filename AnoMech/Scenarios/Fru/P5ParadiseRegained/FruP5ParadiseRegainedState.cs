@@ -23,11 +23,15 @@ public sealed class FruP5ParadiseRegainedState
     public bool EastSecond { get; }
     public bool DarkFirst { get; }
 
+    // Seconds Polarizing Strikes starts sooner after the towers than the clock above has it.
+    public float PolarizingEarlier { get; }
+
     public FruP5ParadiseRegainedState(Rng rng, FruP5ParadiseRegainedStateOverrides overrides)
     {
         Rotation = overrides.Rotation ?? rng.Next(3);
         EastSecond = overrides.EastSecond ?? rng.NextBool();
         DarkFirst = overrides.DarkFirst ?? rng.NextBool();
+        PolarizingEarlier = overrides.PolarizingEarlier;
     }
 
     public bool IsDark(int wing) => wing == 0 ? DarkFirst : !DarkFirst;

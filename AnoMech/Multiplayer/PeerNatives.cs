@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
 using AnoMech.Core;
+using AnoMech.Core.Combat;
 using AnoMech.Core.Game;
 using AnoMech.Core.Game.Party;
 using AnoMech.Core.Native.Interfaces;
@@ -205,6 +206,7 @@ internal sealed class PeerNatives
         public bool IsActive => Real.IsActive;
         public void TickGuard() => Real.TickGuard();
         public bool Enter(uint territoryId, Vector3 playerSpawn) => Real.Enter(territoryId, playerSpawn);
+        public CombatStats? SyncedCombatStats() => Real.SyncedCombatStats();
         public void Revert() => Real.Revert();
 
         public void ApplyWeather(byte weatherId)
@@ -295,7 +297,8 @@ internal sealed class PeerProxy(IBattleCharaProxy inner, PeerSeat seat) : IBattl
 
     public uint ReceiveActionEffect(ActionEffectData effect) => 0;
 
-    public void ReceiveEffectResult(uint globalSequence, byte targetIndex, uint health) { }
+    public void ReceiveEffectResult(uint globalSequence, byte targetIndex, uint health, uint effectTargetEntityId = 0, byte? clearedStatusSlot = null,
+        StatusSlot? fullStatus = null) { }
 
     public void ActorControl(uint category, uint arg1 = 0, uint arg2 = 0, uint arg3 = 0, uint arg4 = 0, uint arg5 = 0, uint arg6 = 0, uint arg7 = 0, uint arg8 = 0)
     {

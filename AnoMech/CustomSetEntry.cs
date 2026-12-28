@@ -22,10 +22,11 @@ public sealed record CustomSetEntry(string Scenario, string? Region, string? Str
     {
         var s = catalog.Scenarios.FirstOrDefault(x => x.FullName() == Scenario);
         if (s == null || (Role is { } r && !Enum.IsDefined(r))) return null;
-        var ai = s.AiStrats.ToList().FindIndex(a => a.Group == Region && a.Name == Strategy);
+        // Sets saved while FRU's Mana strats were still grouped as "JP" keep resolving to them.
+        var ai = s.AiStrats.ToList().FindIndex(a => a.Name == Strategy && (a.Group == Region || Region == "JP" && a.Group == "JP · Mana"));
         if (ai < 0 && (Strategy != null || s.AiStrats.Count != 0)) return null;
         var layouts = s.Phase.Zone.WaymarkPresets;
-        var index = layouts.ToList().FindIndex(x => x.Name == (Region == "JP" ? WaymarkPresets.Zenith.Name : Layout));
+        var index = layouts.ToList().FindIndex(x => x.Name == (WaymarkPresets.UsesZenithOnly(s, Region) ? WaymarkPresets.Zenith.Name : Layout));
         if (index < 0 && layouts.Count > 0) return null;
         return new(s, new LocalPartyProvider { RoleOverride = Role }, ai < 0 ? null : ai, Math.Max(0, index));
     }

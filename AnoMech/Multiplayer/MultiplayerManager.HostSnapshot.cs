@@ -24,7 +24,7 @@ public sealed partial class MultiplayerManager
             case ForcedMove.Push push:
                 return new PushMessage(role, push.Heading, push.Distance, 0f, push.DurationSeconds);
             case ForcedMove.Carry carry:
-                return new CarryMessage(role, carry.To.X, carry.To.Y, carry.To.Z);
+                return new CarryMessage(role, carry.To.X, carry.To.Y, carry.To.Z, carry.Timeline);
             case ForcedMove.Teleport teleport:
                 return new TeleportMessage(role, teleport.To.Position.X, teleport.To.Position.Y, teleport.To.Position.Z, teleport.To.Rotation);
             case ForcedMove.Follow follow:
@@ -73,7 +73,7 @@ public sealed partial class MultiplayerManager
         if (lastRoles != null && roles.SequenceEqual(lastRoles) && NowMs - lastRolesMs < PoseRefreshMs) return;
         lastRoles = roles;
         lastRolesMs = NowMs;
-        pendingRolesSend = Send(new RolesSnapshotMessage(roles));
+        pendingRolesSend = Send(new RolesSnapshotMessage(roles, hostRunId));
     }
 
     // An enemy goes by its entity id on the host, as its packets name it.
@@ -134,8 +134,7 @@ public sealed partial class MultiplayerManager
                 // client is already reconnecting.
                 if (running && Plugin.Game.World.Map.IsInInstance)
                 {
-                    DiagnosticLog.Info($"[Multiplayer] Ending the run because {Session.NameOf(peerId)} went stale mid-fight.");
-                    Plugin.Game.Leave();
+                    AbortHostRun($"Lost contact with {Session.NameOf(peerId)} during the fight.");
                 }
             }
             else if (!stale && warnedStalePeers.Remove(peerId))
@@ -163,9 +162,7 @@ public sealed partial class MultiplayerManager
         {
             if (peerId == MyPeerId || IsPeerStale(peerId) || PingsBehindMs(peerId) <= MaxBehindMs) continue;
             var reason = $"{Session.NameOf(peerId)} fell more than {MaxBehindMs / 1000} seconds behind";
-            DiagnosticLog.Warn($"[Multiplayer] {reason} -- ending the run for everyone.");
-            Plugin.Game.Leave();
-            BroadcastRunEnded(returnedToInn: true, reason);
+            AbortHostRun(reason);
             return;
         }
     }

@@ -1,4 +1,7 @@
 using System;
+using System.Collections.Generic;
+using System.Linq;
+using AnoMech.Core.Combat;
 using AnoMech.Core.Game.Party;
 using AnoMech.Core.Native.Interfaces;
 using AnoMech.Core.SimObjects;
@@ -13,9 +16,16 @@ public sealed class Game : IDisposable
 {
     public EventScheduler Events { get; } = new();
     public SimWorld World { get; }  
-    public ScenarioCatalog Catalog { get; } = ScenarioCatalog.Create();
+    public ScenarioCatalog Catalog { get; }
     public float EventTimeScale { get; set; } = 1f;
     public bool GodMode { get; set; }
+    internal bool KeepGoing => run is { Mode: SessionMode.Local } && Plugin.Config.KeepGoingAfterHits && Plugin.Multiplayer?.InSession != true;
+    internal IReadOnlyList<RunIssue> PracticeIssues => Plugin.Config.KeepGoingAfterHits && Plugin.Multiplayer?.InSession != true
+        ? LastRun?.PracticeIssues ?? [] : [];
+    private RunIssue? dismissedIssue;
+    internal bool ShowPracticeIssues => PracticeIssues is { Count: > 0 } issues && !ReferenceEquals(issues[^1], dismissedIssue);
+    internal void DismissPracticeIssues() => dismissedIssue = LastRun?.PracticeIssues.LastOrDefault();
+    internal event Action? PracticeHit;
     
     public SimPlayer? Player => World.Party.Player;
     public IZone? Zone => instance?.Zone;
@@ -39,8 +49,22 @@ public sealed class Game : IDisposable
     private ScenarioSession? run;
     private ScenarioSession? endedRun;
 
-    public Game()
+    // The running duty's params, and the seed the user asked for: EnterAndStart fixes a drawn seed
+    // into its params, which must not turn a random run into a fixed one on restart.
+    private RunScenarioParams? activeParams;
+    private int? seedIntent;
+    private (RunScenarioParams Entered, int? Intent)? enteredSeed;
+    // Moves whenever a run starts or ends or the stay does, so a start deferred past that can tell.
+    private int runGeneration;
+
+    // A host's party wiped in a duty run. The multiplayer manager resets all clients before it starts a fresh run.
+    public event Action? DutyRestartRequested;
+
+    public Game() : this(ScenarioCatalog.Create()) { }
+
+    internal Game(ScenarioCatalog catalog)
     {
+        Catalog = catalog;
         World = new SimWorld(Events);
     }
 
@@ -65,7 +89,10 @@ public sealed class Game : IDisposable
             StartIfWanted();
             return;
         }
+        var intent = p.Seed;
+        var generation = runGeneration;
         p = p with { Seed = p.Seed ?? Random.Shared.Next() };
+        enteredSeed = (p, intent);
         ZoneIn(zone, mode, refusal =>
         {
             if (refusal != null)
@@ -75,7 +102,10 @@ public sealed class Game : IDisposable
             }
             if (stillWanted?.Invoke() == false) return;
             PrepareRunNow(p);
-            Plugin.Framework.RunOnTick(StartIfWanted, ZoneInStartDelay);
+            Plugin.Framework.RunOnTick(() => Deferred(
+                () => stillWanted?.Invoke() == false ? "cancelled"
+                    : p.Scenario is IDutyScenario && generation != runGeneration ? "the run this start was for has moved on" : StartScenarioNow(p),
+                resolved), ZoneInStartDelay);
         });
     }
 
@@ -93,18 +123,21 @@ public sealed class Game : IDisposable
 
     private void PrepareRunNow(RunScenarioParams p)
     {
-        instance?.ApplyPhase(p.Scenario.Phase);
+        instance?.ApplyPhase(p.Scenario.StartingPhase);
         var player = Natives.BattleCharas.LocalPlayer;
         if (!player.Exists) return;
         World.Reseed(p.Seed!.Value);
         World.SeatParty(p.Party.Roster(player.ClassJob));
     }
 
-    public void Reset() => Plugin.Framework.Run(() =>
+    public void Reset() => Reset(null);
+
+    internal void Reset(Action? resolved) => Plugin.Framework.Run(() =>
     {
         if (ActiveScenario is not null)
             instance?.ReturnPlayerIfOutsideArena();
-        EndRun();
+        EndRun("reset");
+        resolved?.Invoke();
     });
 
     public void Leave()
@@ -117,7 +150,7 @@ public sealed class Game : IDisposable
     // Framework thread only.
     public void LeaveNow()
     {
-        EndRun();
+        EndRun("left");
         ExitInstance();
     }
 
@@ -131,12 +164,13 @@ public sealed class Game : IDisposable
             return $"already in {instance.Zone.Name}";
         }
         instance = InstanceSession.Enter(World, zone, mode, out var refusal);
+        if (instance is not null) World.Mode = instance.Mode;
         if (refusal is not null) Plugin.Log.Warning($"InstanceSession: not entering {zone.Name} -- {refusal}.");
         return refusal;
     }
 
     // Null once the run is up, else why it was refused.
-    private string? StartScenarioNow(RunScenarioParams p)
+    private string? StartScenarioNow(RunScenarioParams p, string endedBy = "a new start")
     {
         if (instance is null)
         {
@@ -145,32 +179,48 @@ public sealed class Game : IDisposable
         }
         if (ScenarioSession.Create(World, instance, p, out var refusal) is not { } next) return refusal;
 
-        EndRun();
+        EndRun(endedBy);
+        runGeneration++;
+        activeParams = p;
+        seedIntent = enteredSeed is { } entered && ReferenceEquals(entered.Entered, p) ? entered.Intent : p.Seed;
         run = next;
         run.Finished += OnRunFinished;
         run.MechanicFailed += OnMechanicFailed;
         run.Start();
+        // Once Start has seated the run's party.
+        World.Party.SetCombatStats(p.CombatStats ?? LocalCombatStats());
         RunStarted?.Invoke(p, instance.Mode == SessionMode.Local);
         return null;
     }
     
-    private void EndRun()
+    // The local player's, read as its run starts.
+    private Dictionary<PartyRole, CombatStats?> LocalCombatStats() => World.Party.Player is { } player
+        ? new() { [player.Role] = Natives.Zone.SyncedCombatStats() }
+        : [];
+
+    private void EndRun(string endedBy)
     {
+        World.Party.ClearCombatStats();
+        // Even with no run yet: a Reset during a start's delay calls that start off.
+        runGeneration++;
         if (run is { } ending)
         {
             run = null;
             endedRun = ending;
             ending.Finished -= OnRunFinished;
             ending.MechanicFailed -= OnMechanicFailed;
-            ending.End();
+            ending.End(endedBy);
         }
     }
 
     private void ExitInstance()
     {
         if (instance is null) return;
+        runGeneration++;
+        DismissPracticeIssues();
         instance.Exit();
         instance = null;
+        World.Mode = SessionMode.Local;
         InstanceExited?.Invoke();
     }
     
@@ -180,16 +230,52 @@ public sealed class Game : IDisposable
         if (instance is { IsLoaded: false })
         {
             Plugin.Log.Warning($"Game: {instance.Zone.Name} is no longer loaded; ending the stay.");
-            EndRun();
+            EndRun("the zone went away");
             ExitInstance();
         }
         instance?.Tick(deltaSeconds);
-        if (instance?.CatchFall() == true && run is not null)
-            World.Party.Player?.Die(SimCharacterDeathExtensions.Environment, "Fell off the arena");
+        if (instance is not null && instance.CatchFall(out var fall) && run is not null && Player is { } player)
+        {
+            if (KeepGoing && !player.Dead) Spare(player, "Fell off the arena", fall);
+            else player.Die(SimCharacterDeathExtensions.Environment, "Fell off the arena");
+        }
         if (Paused) return;
         Events.Tick(deltaSeconds * EventTimeScale);
         World.Tick(deltaSeconds * EventTimeScale);
         run?.Tick(deltaSeconds * EventTimeScale);
+        if (run is { } wiped && wiped.TakeRestartRequest()) RestartDuty(wiped);
+    }
+
+    // At the end of the tick, with no event, world or hook iteration above it to re-enter.
+    private void RestartDuty(ScenarioSession wiped)
+    {
+        if (wiped.Mode != SessionMode.Local)
+        {
+            DutyRestartRequested?.Invoke();
+            return;
+        }
+        if (activeParams is not { } p)
+        {
+            wiped.MarkRestartFailed("nothing to restart");
+            return;
+        }
+        try
+        {
+            if (StartScenarioNow(p with { Seed = seedIntent, CombatStats = null }, "the wipe's restart") is { } refusal) wiped.MarkRestartFailed(refusal);
+        }
+        catch (Exception e)
+        {
+            DiagnosticLog.Warn($"[Game] Duty restart threw: {e}");
+            (run ?? wiped).MarkRestartFailed($"{e.GetType().Name} while loading");
+        }
+    }
+
+    private void Spare(SimCharacter target, string cause, System.Numerics.Vector3 position)
+    {
+        var member = (ISimPartyMember)target;
+        run!.ReportPracticeIssue($"{DescribeName(member)} ({member.Role}): {cause}", target, position);
+        if (World.Combat is { } combat && combat.MaxHp(target) is { } max) combat.SetHp(target, max);
+        PracticeHit?.Invoke();
     }
 
     // Reports the death even in godmode, so the user learns what would have killed them; only the
@@ -200,8 +286,16 @@ public sealed class Game : IDisposable
         if (target == null) return false;
         if (target.Dead) return false;
 
+        if (KeepGoing && target is SimCharacter spared)
+        {
+            Spare(spared, cause, spared.Position);
+            return false;
+        }
+
+        // The action whose hit landed, so a settled enrage reads apart from its bar or its release.
         DiagnosticLog.Warn(
-            $"[Game] Kill: {target.Role} died at ({(target as IPositioned)?.Position.X:F1},{(target as IPositioned)?.Position.Z:F1}) -- {cause}");
+            $"[Game] Kill: {target.Role} died at ({(target as IPositioned)?.Position.X:F1},{(target as IPositioned)?.Position.Z:F1}) -- {cause}"
+            + (actionId is { } id ? $" [action {id}]" : "") + (GodMode ? " (godmode: not applied)" : ""));
         Plugin.ChatGui.Print(new XivChatEntry { Type = XivChatType.SystemMessage, Message = $"[AnoMech] {DescribeName(target)} died: {cause}" });
         run?.OnDeathReported(DescribeName(target), cause);
 
@@ -210,6 +304,7 @@ public sealed class Game : IDisposable
             // TODO: don't kill player but indicate damage was fatal
             return false;
         }
+        if (target is SimCharacter character) World.Combat?.OnMemberKilled(character);
         target.OnKilled(byEnvironment: actionId == SimCharacterDeathExtensions.Environment);
         PartyMemberKilled?.Invoke(target.Role, cause, actionId, statusId);
         run?.OnKilled();
@@ -221,6 +316,9 @@ public sealed class Game : IDisposable
     // Framework.Run wrapper would never fire.
     public void Dispose()
     {
+        run?.LogEnd("the plugin unloaded");
+        (run?.Scenario as IDutyScenario)?.OnRunEnded();
+        runGeneration++;
         run = null;
         Events.Clear();
         instance?.Dispose();
@@ -263,4 +361,6 @@ public sealed class Game : IDisposable
 
 // A null Seed draws a fresh one on every start
 // A null SelectedAi runs no strat: solo, or a peer
-public sealed record RunScenarioParams(IScenario Scenario, IPartyProvider Party, int? SelectedAi, int SelectedWaymark, int? Seed = null);
+// CombatStats: each played seat's damage stats, as a host gathered them; null for the local player's own.
+public sealed record RunScenarioParams(IScenario Scenario, IPartyProvider Party, int? SelectedAi, int SelectedWaymark, int? Seed = null,
+    IReadOnlyDictionary<PartyRole, CombatStats?>? CombatStats = null);

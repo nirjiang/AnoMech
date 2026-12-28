@@ -13,7 +13,7 @@ public class FruP5ParadiseRegainedJpAiTests
 {
     private static readonly int Mana = new FruP5ParadiseRegainedScenario().AiStrats
         .Select((ai, index) => (ai, index))
-        .Single(s => s.ai is FruP5ParadiseRegainedJpAi)
+        .Single(s => s.ai is FruP5ParadiseRegainedJpManaAi)
         .index;
 
     [TestCase(false, TestName = "Light first: melee north-west, ranged north-east")]

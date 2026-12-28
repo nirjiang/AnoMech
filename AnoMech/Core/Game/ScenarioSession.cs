@@ -2,9 +2,12 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Dalamud.Game.Text;
+using AnoMech.Core.Combat;
 using AnoMech.Core.Game.Party;
 using AnoMech.Core.Native.Interfaces;
 using AnoMech.Core.SimObjects;
+using AnoMech.Core.UserActions;
+using AnoMech.Multiplayer;
 using AnoMech.Scenarios;
 
 namespace AnoMech.Core.Game;
@@ -48,6 +51,11 @@ public sealed class ScenarioSession
     private readonly IReadOnlyList<PartySlot?> roster;
 
     private float elapsed;
+    // The events clock a clear empties, so the run's log times keep counting on past it.
+    private float clockBeforeVictory;
+    private float RunClock => clockBeforeVictory + world.Events.Elapsed;
+    // The run's clock at its end line, before teardown empties it; a later host result reads this.
+    private float? endedClock;
     private float? finishedElapsed;
     private bool resultReported;
     private bool firstDeathShown;
@@ -58,11 +66,29 @@ public sealed class ScenarioSession
     // nothing about either.
     private bool deathOccurred;
     private bool mechanicFailed;
+    private SessionStatus? hostResult;
     private readonly List<RunIssue> issues = [];
     private SimEnemy? markHelper;
 
     public IScenario Scenario => run.Scenario;
     public SessionMode Mode { get; }
+
+    // What this run's Start actually rolled from.
+    public int Seed { get; private set; }
+
+    // This process's count of started runs, naming a run's lines in the log; a multiplayer run's own id
+    // is logged beside it.
+    private static int runsStarted;
+    public int RunNumber { get; private set; }
+    // Null until Start has rolled the seed.
+    public DateTime? StartedAt { get; private set; }
+    // The run's one result and when it came; null for a run that ended without one.
+    public string? Result { get; private set; }
+    public DateTime? ResultAt { get; private set; }
+
+    private IDutyScenario? Duty => run.Scenario as IDutyScenario;
+    private bool restartRequested;
+    private bool restartConsumed;
 
     // Set once the post-first-death freeze timer fires; Game stops ticking the sim while true.
     public bool Paused { get; private set; }
@@ -73,12 +99,19 @@ public sealed class ScenarioSession
 
     private bool HasFailed => deathOccurred || mechanicFailed;
 
-    public SessionStatus Status =>
+    public SessionStatus Status => hostResult ?? (
         Paused ? SessionStatus.Frozen
         : HasFailed ? (resultReported ? SessionStatus.CompletedFailed : SessionStatus.Failed)
         : resultReported ? (lastMistakeElapsed is null ? SessionStatus.Succeeded : SessionStatus.CompletedWithMistake)
         : lastMistakeElapsed is null ? SessionStatus.Running
-        : SessionStatus.RunningWithMistake;
+        : SessionStatus.RunningWithMistake);
+
+    internal void ApplyHostResult(SessionStatus status)
+    {
+        if (Mode != SessionMode.Peer || Duty is null) return;
+        hostResult = status;
+        SetResult($"the host's {status}");
+    }
 
     // Raised once, when the timeline ran dry and stayed so with the run not failed. clean: no
     // mistake marked either.
@@ -148,11 +181,15 @@ public sealed class ScenarioSession
         world.PlaceWaymarks(ResolveWaymarks(zone, run.SelectedWaymark));
         // Before ApplyParty: the spawn ring draws from the run's party-spawn stream.
         var seed = run.Seed ?? Random.Shared.Next();
+        Seed = seed;
         world.Reseed(seed);
         world.Failed += OnMechanicFailed;
-        Plugin.Log.Info($"Game: {Scenario.Name} seed {seed}");
+        RunNumber = ++runsStarted;
+        StartedAt = DateTime.Now;
+        if (Duty is null) Plugin.Log.Info($"Game: {Scenario.Name} seed {seed}");
+        else DiagnosticLog.Info($"[Run #{RunNumber}] start: {Scenario.Name} seed={seed} mode={Mode} build={PluginBuildInfo.Version}/{PluginBuildInfo.Checksum} {RunSettings()}");
         world.ApplyParty(roster);
-        instance.ApplyPhase(phase);
+        instance.ApplyPhase(Scenario.StartingPhase);
         Natives.Director.Commence();
         // zone.Run also creates the arena boundary PlacePlayer's out-of-arena check reads, so that
         // check no-ops for a peer.
@@ -170,6 +207,7 @@ public sealed class ScenarioSession
             catch (Exception e)
             {
                 DiagnosticLog.Warn($"[ScenarioSession.Start] zone/phase/scenario.Run threw -- scenario load aborted here: {e}");
+                Duty?.OnRunEnded();
                 throw;
             }
             if (Plugin.Config.EnableMechanicResultMarks) markHelper = world.SpawnEnemy(MarkHelper);
@@ -187,7 +225,53 @@ public sealed class ScenarioSession
         if (Mode == SessionMode.Peer) return;
         elapsed += deltaSeconds;
         Scenario.Tick(deltaSeconds, elapsed);
-        UpdateMechanicResult(deltaSeconds);
+        if (Duty is { } duty) UpdateDutyResult(duty);
+        else UpdateMechanicResult(deltaSeconds);
+    }
+
+    // Runs after the frame's events, world tick and hooks, so nothing here is iterating and the
+    // frame's deaths have all landed. The restart rule has no exception for a boss that fell the same
+    // frame.
+    private void UpdateDutyResult(IDutyScenario duty)
+    {
+        if (resultReported || restartRequested || restartConsumed || mechanicFailed) return;
+        if (instance.IsLoaded && DutyRestartPolicy.ShouldRestart(Mode, world.Party))
+        {
+            restartRequested = true;
+            SetResult(Mode == SessionMode.Local ? "wiped: you died, restarting" : "wiped: the whole party is down, restarting");
+            return;
+        }
+        if (duty.VictoryReached)
+        {
+            resultReported = true;
+            var clean = lastMistakeElapsed is null;
+            SetResult(clean ? "cleared" : "cleared with mistakes");
+            clockBeforeVictory = world.Events.Elapsed;
+            world.Events.Clear();
+            duty.OnVictory();
+            if (clean) PlayMark(MechanicSuccessActionId);
+            Finished?.Invoke(clean);
+        }
+    }
+
+    // True once per run. The caller, at the end of its tick, owns acting on it.
+    internal bool TakeRestartRequest()
+    {
+        var requested = restartRequested;
+        restartRequested = false;
+        if (requested) restartConsumed = true;
+        return requested;
+    }
+
+    // The restart didn't happen: a stopped run says so, instead of playing on a wiped party or retrying.
+    internal void MarkRestartFailed(string reason)
+    {
+        if (Duty is not null) DiagnosticLog.Warn($"[Run #{RunNumber}] restart failed: {reason}");
+        Duty?.OnRunEnded();
+        mechanicFailed = true;
+        issues.Add(new RunIssue(elapsed, $"Restart failed: {reason}"));
+        Paused = true;
+        PrintFailureSummary();
     }
 
     // Infers a clean run from Events running dry and staying empty, rather than needing each
@@ -225,15 +309,42 @@ public sealed class ScenarioSession
         MarkMistake();
     }
 
+    internal List<RunIssue> PracticeIssues { get; } = [];
+
+    internal void ReportPracticeIssue(string reason, SimCharacter? target, System.Numerics.Vector3? position = null)
+    {
+        if (target is not null)
+        {
+            var p = position ?? target.Position;
+            var distance = MathF.Sqrt(p.X * p.X + p.Z * p.Z);
+            var sector = (int)MathF.Round(MathF.Atan2(p.X, -p.Z) * 4f / MathF.PI);
+            var direction = distance < 0.05f ? "Center" : Directions[(sector + 8) % 8];
+            reason += $" | {direction} {distance:F1}y (X {p.X:F1}, Z {p.Z:F1})";
+        }
+        var issue = new RunIssue(elapsed, reason) { IsPlayer = target is SimPlayer };
+        issues.Add(issue);
+        PracticeIssues.Add(issue);
+        DiagnosticLog.Info($"[Practice] t={issue.Time:F2} {reason}");
+        MarkMistake();
+        if (target is not ISimPartyMember) MechanicFailed?.Invoke(reason);
+    }
+
+    private static readonly string[] Directions = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"];
+
     private void OnMechanicFailed(string reason, bool freeze)
     {
         mechanicFailed = true;
-        issues.Add(new RunIssue(elapsed, reason));
+        var issue = new RunIssue(elapsed, reason);
+        issues.Add(issue);
+        if (Plugin.Game.KeepGoing) PracticeIssues.Add(issue);
+        SetResult($"failed: {reason}");
         DiagnosticLog.Warn($"[ScenarioSession] Mechanic failed at t={elapsed:F2}: {reason}");
         Plugin.ChatGui.Print(new XivChatEntry { Type = XivChatType.SystemMessage, Message = $"[AnoMech] Mechanic failed: {reason}" });
         MarkMistake();
         MechanicFailed?.Invoke(reason);
-        if (freeze) ScheduleFreeze();
+        // In a duty run a known failure is a mechanic's own action, so one reported here is not part
+        // of the fight: stop on it rather than invent a wipe or a restart.
+        if (freeze || Duty is not null) ScheduleFreeze();
     }
 
     private void MarkMistake()
@@ -258,6 +369,7 @@ public sealed class ScenarioSession
     // A death that took a member down; the first one freezes the run 5s later.
     public void OnKilled()
     {
+        if (Duty is not null) return;
         deathOccurred = true;
         ScheduleFreeze();
     }
@@ -276,8 +388,10 @@ public sealed class ScenarioSession
         });
     }
 
-    public void End()
+    public void End(string endedBy)
     {
+        LogEnd(endedBy);
+        Duty?.OnRunEnded();
         Ended = true;
         world.Failed -= OnMechanicFailed;
         world.Events.Clear();
@@ -285,6 +399,38 @@ public sealed class ScenarioSession
 #if DEBUG
         AnoMech.Windows.DamageDebugWindow.Instance?.ResetFreeze();
 #endif
+    }
+
+    // A duty run's end line goes before its teardown, saying what ended it and the result it had.
+    internal void LogEnd(string endedBy)
+    {
+        if (endedClock is not null) return;
+        endedClock = RunClock;
+        if (Duty is not null) DiagnosticLog.Info($"[Run #{RunNumber}] end at t={endedClock:F2} ({endedBy}): {Result ?? "no result"}.");
+    }
+
+    // A duty run's result goes to the log once, as it is reached, ahead of any teardown it causes.
+    private void SetResult(string result)
+    {
+        if (Result is not null) return;
+        Result = result;
+        ResultAt = DateTime.Now;
+        if (Duty is not null)
+            DiagnosticLog.Info($"[Run #{RunNumber}] result at t={endedClock ?? RunClock:F2}"
+                               + (endedClock is null ? "" : " (after the run ended, at its last known time)")
+                               + $": {result}; {issues.Count} issue(s)"
+                               + (Plugin.Game?.GodMode == true ? "; godmode on: deaths were reported, not applied." : "."));
+    }
+
+    // What a duty run's acceptance depends on beside its seed; a peer runs the host's strat and settings.
+    private string RunSettings()
+    {
+        var waymarks = Scenario.Phase.Zone.WaymarkPresets;
+        var waymark = waymarks[run.SelectedWaymark >= 0 && run.SelectedWaymark < waymarks.Count ? run.SelectedWaymark : 0].Name;
+        if (Mode == SessionMode.Peer) return $"waymark={waymark} strat/settings=the host's";
+        var strat = run.SelectedAi is { } ai && ai >= 0 && ai < Scenario.AiStrats.Count ? Scenario.AiStrats[ai].Name : "none";
+        var settings = Scenario.SettingsOverrides is { } overrides ? ScenarioSettingsSync.Serialize(overrides) ?? "unserializable" : "none";
+        return $"strat={strat} waymark={waymark} godmode={Plugin.Game?.GodMode == true} tankMitigation={Mitigation.Required} settings={settings}";
     }
 
     private void StartMusic()
@@ -305,4 +451,7 @@ public sealed class ScenarioSession
     }
 }
 
-public sealed record RunIssue(float Time, string Description);
+public sealed record RunIssue(float Time, string Description)
+{
+    public bool IsPlayer { get; init; }
+}

@@ -18,7 +18,7 @@ public class FruP2DiamondDustJpAiTests
 
     private static readonly int Mana = new FruP2DiamondDustScenario().AiStrats
         .Select((ai, index) => (ai, index))
-        .Single(s => s.ai is FruP2DiamondDustJpAi)
+        .Single(s => s.ai is FruP2DiamondDustJpManaAi)
         .index;
 
     private static readonly PartyRole[] NorthParty = [MainTank, RegenHealer, MeleeDpsA, PhysRangedDps];

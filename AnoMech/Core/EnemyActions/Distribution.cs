@@ -10,9 +10,10 @@ public abstract record Distribution
 {
     public static readonly Distribution Each = new EachDistribution();
 
-    // Too few in it, and everyone takes `understacked` instead (Lethal by default).
-    public static Distribution Stack(int min, Hit? understacked = null)
-        => new WildChargeDistribution(0, min, null, understacked);
+    // Too few in it, and everyone takes `understacked` instead (Lethal by default), or `alone` when
+    // it is the only one in it.
+    public static Distribution Stack(int min, Hit? understacked = null, Hit? alone = null)
+        => new WildChargeDistribution(0, min, null, understacked, alone);
 
     // The `front` first in `hits` take `frontHit`, the rest the cast's hit. With `min`, too few in
     // it and everyone takes `understacked` instead (Lethal by default).
@@ -35,12 +36,12 @@ internal sealed record EachDistribution : Distribution
     internal override (Hit? Hit, string? Reason) Assign(EnemyActionContext ctx, IReadOnlyList<SimCharacter> hits, int index, SimCharacter target) => (null, null);
 }
 
-internal sealed record WildChargeDistribution(int Front, int? Min, Hit? FrontHit, Hit? Understacked) : Distribution
+internal sealed record WildChargeDistribution(int Front, int? Min, Hit? FrontHit, Hit? Understacked, Hit? Alone = null) : Distribution
 {
     internal override (Hit? Hit, string? Reason) Assign(EnemyActionContext ctx, IReadOnlyList<SimCharacter> hits, int index, SimCharacter target)
     {
         if (hits.Count < Min)
-            return (Understacked ?? Severity.Lethal, $"{hits.Count}/{Min} players in stack");
+            return (hits.Count == 1 && Alone is not null ? Alone : Understacked ?? Severity.Lethal, $"{hits.Count}/{Min} players in stack");
         return (index < Front ? FrontHit : null, null);
     }
 }

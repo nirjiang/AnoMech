@@ -6,6 +6,8 @@ using AnoMech.Core.Native.Implementations;
 using AnoMech.Multiplayer;
 using AnoMech.Network;
 using AnoMech.Scenarios;
+using AnoMech.Scenarios.Fru.P1ToP5;
+using AnoMech.Scenarios.Fru.P4CrystallizeTime;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface.Utility;
 using Dalamud.Utility;
@@ -424,6 +426,7 @@ internal sealed class MultiplayerUi
         var conflicts = scenario.SettingsConflicts;
         if (conflicts.Count > 0)
             return $"The fight can't produce these settings together:\n{string.Join("\n", conflicts)}";
+        if (mp.PeerDebugBotRefusal(scenario) is { } debugBot) return $"{debugBot}.";
         if (mp.Session.ClaimedBy.Values.Any(mp.IsVersionMismatched))
             return "A player is on a different plugin build -- everyone needs to match.";
         if (mp.MyClaimedRole == null) return "Take a seat in the Party panel first.";
@@ -445,6 +448,8 @@ internal sealed class MultiplayerUi
             var lines = mp.Session.ScenarioSettings;
             ImGui.TextDisabled(lines.Count == 0 ? "Set by the host -- everything random." : "Set by the host:");
             foreach (var line in lines) ImGui.BulletText(line);
+            if (scenario is FruP1ToP5Scenario)
+                foreach (var line in FruP4CrystallizeTimeJpAi.AssignmentPolicy) ImGui.TextWrapped(line);
             return;
         }
         if (!scenario.SupportsMultiplayer)

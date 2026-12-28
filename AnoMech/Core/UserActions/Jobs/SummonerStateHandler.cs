@@ -1,4 +1,5 @@
 using AnoMech.Core.Native.Implementations;
+using AnoMech.Core.Native.Interfaces;
 using FFXIVClientStructs.FFXIV.Client.Game;
 using FFXIVClientStructs.FFXIV.Client.Game.Gauge;
 
@@ -23,6 +24,15 @@ internal sealed unsafe class SummonerStateHandler : IUserActionHandler
     // Bits 2-3: which demi-summon is active (0 = Bahamut/Dreadwyrm). Cleared when SummonTimer expires.
     private const AetherFlags SummonState = AetherFlags.PhoenixPrimed | AetherFlags.SolarBahamutFirstPrimed;
 
+    // The three Arcanum a demi-summon readies, each spent by its elemental summon.
+    // VERIFY in-game: that the game enables the elemental summon buttons from these bits alone.
+    private const AetherFlags Arcanum = AetherFlags.IfritReady | AetherFlags.TitanReady | AetherFlags.GarudaReady;
+
+    public void OnAction(PlayerAction action)
+    {
+        if (!JobActionHandler.AwaitsTheLedger(action)) OnAction(action.ActionType, action.ActionId);
+    }
+
     public void OnAction(ActionType actionType, uint actionId)
     {
         if (actionType != ActionType.Action) return;
@@ -45,9 +55,9 @@ internal sealed unsafe class SummonerStateHandler : IUserActionHandler
 
             // Elemental summons → set attunement (type + count) and refresh its 30s timer.
             // Ifrit grants 2, Titan/Garuda grant 4. Base + level-90 "II" ids both resolve here.
-            case 25805: case 25838: Attune(g, Fire, 2); break;   // Summon Ifrit / Ifrit II
-            case 25806: case 25839: Attune(g, Earth, 4); break;  // Summon Titan / Titan II
-            case 25807: case 25840: Attune(g, Wind, 4); break;   // Summon Garuda / Garuda II
+            case 25805: case 25838: Attune(g, Fire, 2, AetherFlags.IfritReady); break;   // Summon Ifrit / Ifrit II
+            case 25806: case 25839: Attune(g, Earth, 4, AetherFlags.TitanReady); break;  // Summon Titan / Titan II
+            case 25807: case 25840: Attune(g, Wind, 4, AetherFlags.GarudaReady); break;  // Summon Garuda / Garuda II
 
             // Attunement spenders (Gemshine/Precious Brilliance and their aspected forms) → -1 count.
             case 25883: case 25884:                     // Gemshine / Precious Brilliance
@@ -95,11 +105,12 @@ internal sealed unsafe class SummonerStateHandler : IUserActionHandler
     private static void Trance(SummonerGauge* g, AetherFlags state)
     {
         g->SummonTimer = 15000;
-        g->AetherFlags = (g->AetherFlags & ~SummonState) | state;
+        g->AetherFlags = (g->AetherFlags & ~SummonState) | state | Arcanum;
     }
 
-    private static void Attune(SummonerGauge* g, byte type, byte count)
+    private static void Attune(SummonerGauge* g, byte type, byte count, AetherFlags ready)
     {
+        g->AetherFlags &= ~ready;
         g->AttunementType = type;
         g->AttunementCount = count;
         g->AttunementTimer = 30000;

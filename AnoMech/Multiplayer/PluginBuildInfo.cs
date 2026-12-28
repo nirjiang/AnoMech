@@ -26,7 +26,7 @@ internal static class PluginBuildInfo
         {
             // Assembly.Location is empty under Dalamud (plugins load from bytes);
             // AssemblyLocation is the real path.
-            var path = Plugin.PluginInterface.AssemblyLocation.FullName;
+            var path = Plugin.PluginInterface?.AssemblyLocation?.FullName ?? Assembly.GetExecutingAssembly().Location;
             if (string.IsNullOrEmpty(path) || !File.Exists(path)) return "unknown";
             using var stream = File.OpenRead(path);
             return Convert.ToHexString(SHA256.HashData(stream))[..16];

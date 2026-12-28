@@ -16,6 +16,10 @@ public readonly record struct Mitigation(
     public const float ShieldHpPerPotency = 0.00015f;
 
     private const float Invulnerable = 1f;
+    internal const ushort HolmgangStatusId = 409;
+    internal const ushort LivingDeadStatusId = 810;
+    internal const ushort WalkingDeadStatusId = 811;
+    internal const ushort UndeadRebirthStatusId = 3255;
 
     // Off, no hit checks mitigation, so nothing a bot could press would change the outcome.
     public static bool Required => Plugin.Config.EnableTankMitigation && Natives.UserActions.Enabled;
@@ -29,6 +33,8 @@ public readonly record struct Mitigation(
         // Tank role
         [1191] = new(Damage: 0.20f),   // Rampart
         [1193] = new(Damage: 0.10f),   // Reprisal (on the enemy)
+        [194]  = new(Damage: 0.20f),   // Shield Wall
+        [195]  = new(Damage: 0.40f),   // Stronghold
 
         // PLD
         [82]   = new(Damage: Invulnerable),                   // Hallowed Ground
@@ -42,7 +48,7 @@ public readonly record struct Mitigation(
         [196]  = new(Damage: 0.80f),   // Last Bastion
 
         // WAR
-        [409]  = new(Damage: Invulnerable),   // Holmgang
+        [HolmgangStatusId] = new(Damage: Invulnerable),
         [3832] = new(Damage: 0.40f),   // Damnation
         [87]   = new(MaxHp: 0.20f),    // Thrill of Battle
         [2678] = new(Damage: 0.10f),   // Bloodwhetting
@@ -53,7 +59,9 @@ public readonly record struct Mitigation(
         [863]  = new(Damage: 0.80f),   // Land Waker
 
         // DRK
-        [810]  = new(Damage: Invulnerable),   // Living Dead
+        [LivingDeadStatusId] = new(Damage: Invulnerable),
+        [WalkingDeadStatusId] = new(Damage: Invulnerable),
+        [UndeadRebirthStatusId] = new(Damage: Invulnerable),
         [3835] = new(Damage: 0.40f),   // Shadowed Vigil
         [746]  = new(Magic: 0.20f, Physical: 0.10f),   // Dark Mind
         [2682] = new(Damage: 0.10f),   // Oblation
@@ -85,6 +93,18 @@ public readonly record struct Mitigation(
             pool += m.ShieldFractionOfMaxHp + m.MaxHp;
         }
         return 1f - taken / pool;
+    }
+
+    // What percentage reductions leave of a hit, 0..1. Shields and max HP aren't reductions, nor is
+    // Holmgang or the Living Dead line: a numeric hit keeps its damage after other reductions, and Commit
+    // applies the HP floor.
+    public static float TakenFraction(IEnumerable<ushort> statusIds, DamageKind kind)
+    {
+        var taken = 1f;
+        foreach (var id in statusIds)
+            if (id is not (HolmgangStatusId or LivingDeadStatusId or WalkingDeadStatusId or UndeadRebirthStatusId) && ByStatusId.TryGetValue(id, out var m))
+                taken *= (1f - m.Damage) * (1f - kind switch { DamageKind.Magic => m.Magic, DamageKind.Physical => m.Physical, _ => 0f });
+        return taken;
     }
 
     // Banked shield as a fraction of max HP: what the gold overlay on the HP bar shows.

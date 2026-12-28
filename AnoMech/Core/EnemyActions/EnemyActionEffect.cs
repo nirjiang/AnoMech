@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
+using AnoMech.Core.Combat;
 using AnoMech.Core.Native.Interfaces;
 using AnoMech.Core.SimObjects;
 
@@ -27,6 +28,10 @@ public static class EnemyActionEffects
     public static IEnemyActionEffect Damage(VulnSpec vulns, Severity? severity = null, Distribution? split = null, DamageKind? kindOverride = null)
         => new DamageEffect(vulns, severity ?? Severity.Normal, split ?? Distribution.Each, kindOverride);
 
+    // Leaves everyone hit at `hp`, whatever shield or mitigation they hold. Only on a run with a
+    // combat ledger.
+    public static IEnemyActionEffect SetHp(uint hp) => new SetHpEffect(hp);
+
     public static VulnSpec VulnerableTo(ushort statusId, float? requiredMitigation = null, int minStacks = 1)
         => VulnSpec.None.VulnerableTo(statusId, requiredMitigation, minStacks);
 
@@ -38,6 +43,11 @@ public static class EnemyActionEffects
     // neither the packet nor any sheet column tells them apart, so read it off a replay.
     public static IEnemyActionEffect ApplyStatus(ushort statusId, float duration, bool delayToEffectResult = false, byte entryParam = 0)
         => new ApplyStatusEffect(statusId, duration, delayToEffectResult, entryParam);
+
+    // ApplyStatus that also stops the holder's movement but not their actions, whatever the sheet's
+    // Lock* flags say. For this application only: other uses of the id are unaffected.
+    public static IEnemyActionEffect ApplyRootingStatus(ushort statusId, float duration, byte entryParam = 0)
+        => new ApplyRootingStatusEffect(statusId, duration, entryParam);
 
     // Survivors only. atImpact: taken off with the EffectResult at TimingSpec.DamageDelay instead of
     // with the ActionEffect; read which off a replay.
@@ -52,6 +62,12 @@ public static class EnemyActionEffects
     // ignoresKbi: false only where retail lets knockback immunity stop it and a strat relies on that.
     public static IEnemyActionEffect Knockback(uint knockbackId, float? knockbackDelay = null, bool ignoresKbi = true)
         => new KnockbackEffect((_, _) => Natives.Data.Knockback(knockbackId) is { } kb ? (kb.Distance, kb.Speed) : null, knockbackDelay, ignoresKbi, knockbackId);
+
+    // In toward the caster, by an Attract sheet row. Survivors only.
+    public static IEnemyActionEffect Attract(uint attractId) => new AttractEffect(attractId);
+
+    // Each living hit listed with the marker alone, as FRU's 40327 sends it. Survivors only.
+    public static IEnemyActionEffect Mark() => new MarkEffect();
 
     // A scripted push away from the caster, which no Knockback row describes. Survivors only.
     // `pushDelay` and `ignoresKbi` as Knockback's.
@@ -130,15 +146,43 @@ internal sealed class DamageEffect(VulnSpec vulns, Severity severity, Distributi
             var target = hits[i];
             var (hit, reason) = split.Assign(ctx, hits, i, target);
             var hitSeverity = hit?.Severity ?? severity;
+            if (ctx.Combat is { } combat && combat.Tracks(target))
+            {
+                ApplyNumeric(ctx, combat, target, hit?.Vulns ?? vulns, hitSeverity, kind, reason);
+                continue;
+            }
             var cause = DamageCheck.LethalCause(target, hit?.Vulns ?? vulns, hitSeverity, kind, ctx.Party);
             ctx.ShowDamage(target, hitSeverity.FlyTextAmount(kills: cause != null), kind);
             if (cause != null) ctx.Kill(target, Explain(reason, cause));
         }
     }
 
+    private static void ApplyNumeric(EnemyActionContext ctx, DutyCombat combat, SimCharacter target, VulnSpec hitVulns, Severity hitSeverity, DamageKind kind, string? reason)
+    {
+        if (DamageCheck.MechanicCause(target, hitVulns, hitSeverity, kind, ctx.Party) is { } cause)
+        {
+            ctx.ShowDamage(target, hitSeverity.FlyTextAmount(kills: true), kind);
+            ctx.Kill(target, Explain(reason, cause));
+            return;
+        }
+        var amount = combat.SnapshotHit(target, ctx.Action, hitSeverity, kind);
+        ctx.AddNumericHit(target, amount);
+        ctx.ShowDamage(target, amount, kind);
+    }
+
     // `cause` "" kills with no explanation of its own.
     private static string? Explain(string? reason, string cause)
         => cause.Length == 0 ? reason : reason is null ? cause : $"{reason}; {cause}";
+}
+
+internal sealed class SetHpEffect(uint hp) : IEnemyActionEffect
+{
+    public void Apply(EnemyActionContext ctx, IReadOnlyList<SimCharacter> hits)
+    {
+        foreach (var target in hits)
+            if (ctx.Combat is not null && target.IsAlive())
+                ctx.SetHp(target, hp);
+    }
 }
 
 internal sealed class ApplyStatusEffect(ushort statusId, float duration, bool delayToEffectResult, byte entryParam) : IEnemyActionEffect
@@ -148,6 +192,19 @@ internal sealed class ApplyStatusEffect(ushort statusId, float duration, bool de
         foreach (var target in hits)
             if (!ctx.IsKilled(target) && target.IsAlive())
                 ctx.AddStatus(target, statusId, duration, delayToEffectResult: delayToEffectResult, entryParam: entryParam);
+    }
+}
+
+internal sealed class ApplyRootingStatusEffect(ushort statusId, float duration, byte entryParam) : IEnemyActionEffect
+{
+    private readonly ApplyStatusEffect apply = new(statusId, duration, delayToEffectResult: false, entryParam);
+
+    public void Apply(EnemyActionContext ctx, IReadOnlyList<SimCharacter> hits)
+    {
+        apply.Apply(ctx, hits);
+        foreach (var target in hits)
+            if (!ctx.IsKilled(target) && target.IsAlive() && target.FindStatus(statusId) is { } status)
+                status.RootsMovement = true;
     }
 }
 
@@ -196,6 +253,27 @@ internal sealed class GazeEffect(bool lookAway) : IEnemyActionEffect
             else
                 ctx.Dodge(target);
         }
+    }
+}
+
+internal sealed class MarkEffect : IEnemyActionEffect
+{
+    public void Apply(EnemyActionContext ctx, IReadOnlyList<SimCharacter> hits)
+    {
+        foreach (var target in hits)
+            if (!ctx.IsKilled(target) && target.IsAlive())
+                ctx.Mark(target);
+    }
+}
+
+internal sealed class AttractEffect(uint attractId) : IEnemyActionEffect
+{
+    public void Apply(EnemyActionContext ctx, IReadOnlyList<SimCharacter> hits)
+    {
+        if (Natives.Data.Attract(attractId) is not { } row) return;
+        foreach (var target in hits)
+            if (!ctx.IsKilled(target) && target.IsAlive())
+                ctx.Attract(target, row);
     }
 }
 

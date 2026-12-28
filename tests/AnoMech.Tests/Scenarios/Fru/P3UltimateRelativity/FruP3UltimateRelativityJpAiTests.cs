@@ -13,7 +13,7 @@ public class FruP3UltimateRelativityJpAiTests
 {
     private static readonly int Mana = new FruP3UltimateRelativityScenario().AiStrats
         .Select((ai, index) => (ai, index))
-        .Single(s => s.ai is FruP3UltimateRelativityJpAi)
+        .Single(s => s.ai is FruP3UltimateRelativityJpManaAi)
         .index;
 
     private static readonly Dictionary<PartyRole, RelativityDebuff> Debuffs = new()

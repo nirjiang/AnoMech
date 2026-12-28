@@ -19,4 +19,9 @@ public sealed record ActionRow(
     bool TargetArea,
     bool IsPlayerAction,
     byte ClassJobLevel,
-    uint ClassJobCategory);
+    uint ClassJobCategory,
+    bool CanTargetHostile = false,
+    sbyte Range = 0,
+    bool IsRoleAction = false,
+    bool IsPvP = false,
+    uint ClassJobId = 0);

@@ -11,6 +11,11 @@ internal sealed class FakeZoneControl(FakeCharacter player, SimTimeline timeline
 
     public bool IsActive { get; private set; }
 
+    // What the local player's sync gives; null as for a duty it can't work out.
+    public AnoMech.Core.Combat.CombatStats? CombatStats { get; set; }
+
+    public AnoMech.Core.Combat.CombatStats? SyncedCombatStats() => CombatStats;
+
     public bool IsInInn() => !IsActive;
 
     public string? StartBlockedReason(out string? settling)

@@ -1,3 +1,4 @@
+using AnoMech.Core.Native.Interfaces;
 using FFXIVClientStructs.FFXIV.Client.Game;
 
 namespace AnoMech.Core.UserActions;
@@ -18,6 +19,8 @@ internal interface IUserActionHandler
 
     // Same, for a handler that needs who the action was aimed at.
     void OnAction(ActionType actionType, uint actionId, ulong targetId) => OnAction(actionType, actionId);
+
+    void OnAction(PlayerAction action) => OnAction(action.ActionType, action.ActionId, action.TargetId);
 
     // A player action began a cast bar; OnAction follows if it completes, OnCastInterrupted if not.
     void OnCastStart(ActionType actionType, uint actionId) { }

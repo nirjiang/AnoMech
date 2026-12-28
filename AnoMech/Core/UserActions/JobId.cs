@@ -35,6 +35,7 @@ public enum JobId : uint
     Sage = 40,
     Viper = 41,
     Pictomancer = 42,
+    Beastmaster = 43,
 }
 
 internal static class PlayerJob

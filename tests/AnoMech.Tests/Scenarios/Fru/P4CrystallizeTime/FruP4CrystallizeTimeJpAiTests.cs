@@ -16,7 +16,7 @@ public class FruP4CrystallizeTimeJpAiTests
 
     private static readonly int Mana = new FruP4CrystallizeTimeScenario().AiStrats
         .Select((ai, index) => (ai, index))
-        .Single(s => s.ai is FruP4CrystallizeTimeJpAi)
+        .Single(s => s.ai is FruP4CrystallizeTimeJpManaAi)
         .index;
 
     [TestCase(CrystallizeCorner.NW, 0)]

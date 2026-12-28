@@ -2,9 +2,11 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
+using AnoMech.Core.Game;
 using AnoMech.Core.Game.Ai;
 using AnoMech.Core.Game.Party;
 using AnoMech.Core.SimObjects;
+using AnoMech.Core.UserActions;
 using static AnoMech.Scenarios.Fru.FruConstants;
 using static AnoMech.Scenarios.Fru.P4CrystallizeTime.FruP4CrystallizeTimeRoutes;
 using static AnoMech.Scenarios.Fru.P4CrystallizeTime.FruP4CrystallizeTimeState;
@@ -13,19 +15,15 @@ namespace AnoMech.Scenarios.Fru.P4CrystallizeTime;
 
 public sealed class FruP4CrystallizeTimeJpAi : IScenarioAi<FruP4CrystallizeTimeState>
 {
-    public string Name => "JP · Mana";
+    public string Name => "JP · Nukemaru / red ice sprint / Y Return + anti-KB / ST solo";
     public string Group => "JP";
 
     private const float RunSpeed = 6f;
-    private const float ReferenceScale = 10f / 23.74f;
     private const float AeroKnockbackEndsAt = 27.45f;
     private const float StopCleansingAt = 41.1f;
     private const float ArrivalMargin = 0.25f;
-    private const float SpiritTakerSpreadAt = 44.9f;
-    private const float SpiritTakerLandsAt = 48.3f;
-    private const float MarkerRadius = 10f;
 
-    private static readonly PartyRole[] WestToEast =
+    private static readonly PartyRole[] Priority =
         [PartyRole.RegenHealer, PartyRole.MainTank, PartyRole.OffTank, PartyRole.MeleeDpsA,
          PartyRole.MeleeDpsB, PartyRole.PhysRangedDps, PartyRole.CasterDps, PartyRole.ShieldHealer];
 
@@ -51,33 +49,14 @@ public sealed class FruP4CrystallizeTimeJpAi : IScenarioAi<FruP4CrystallizeTimeS
         moveOrders.Clear();
         AssignSidesByPriority();
 
-        world.Events.Add(15.5f, () => FollowRoute(state.SlowNorthwest ? PRE_HG_1_NW : PRE_HG_1_NE, arriveBy: 22.7f));
-        world.Events.Add(23.3f, () => FollowRoute(state.SlowNorthwest ? POST_HG_1_NW : POST_HG_1_NE, arriveBy: 25.9f));
+        world.Events.Add(DebuffsAt, AnnouncePuddles);
+        foreach (var (at, route, arriveBy) in Routes())
+            world.Events.Add(at, () => FollowRoute(route, arriveBy));
         world.Events.Add(25.9f, RememberWhoAeroKnocksBack);
-        world.Events.Add(26f, () => FollowRoute(PUDDLE_DODGE));
-        world.Events.Add(26.7f, () => FollowRoute(state.SlowNorthwest ? POST_KB_NW : POST_KB_NE, arriveBy: 28.2f));
-        world.Events.Add(28.5f, () => FollowRoute(state.SlowNorthwest ? POST_HG_2_NW : POST_HG_2_NE, arriveBy: 28.8f));
-        world.Events.Add(29.8f, () => FollowRoute(state.East ? POST_UD_E : POST_UD_W, arriveBy: 31.5f));
-        world.Events.Add(31.5f, () => FollowRoute(state.East ? POST_EARLY_SOAK_E : POST_EARLY_SOAK_W, arriveBy: 32f));
-        world.Events.Add(33.6f, () => FollowRoute(state.East ? POST_HG_3_E : POST_HG_3_W, arriveBy: 34.1f));
-        world.Events.Add(34.6f, () => FollowRoute(state.East ? POST_EXA_2_E : POST_EXA_2_W, arriveBy: 36.1f));
-        world.Events.Add(36.5f, () => FollowRoute(state.Corner switch
-        {
-            CrystallizeCorner.NW => POST_EXA_3_NW,
-            CrystallizeCorner.NE => POST_EXA_3_NE,
-            CrystallizeCorner.SE => POST_EXA_3_SE,
-            _ => POST_EXA_3_SW,
-        }, arriveBy: 38.1f));
-        world.Events.Add(38.9f, () => FollowRoute(state.Corner switch
-        {
-            CrystallizeCorner.NW => POST_EXA_4_NW,
-            CrystallizeCorner.NE => POST_EXA_4_NE,
-            CrystallizeCorner.SE => POST_EXA_4_SE,
-            _ => POST_EXA_4_SW,
-        }, arriveBy: 40.5f));
         world.Events.Add(StopCleansingAt, () => MoveEveryBot(RewindSpot, arriveBy: 42.5f));
-        world.Events.Add(SpiritTakerSpreadAt, () => MoveEveryBot(SpiritTakerMarkerSpread, arriveBy: SpiritTakerLandsAt));
-        world.Events.Add(61.7f, () => MoveEveryBot(SevenToOneAkhMornWithTheOffTankSolo, arriveBy: 68.9f));
+        world.Events.Add(44.85f, SpreadForSpiritTaker);
+        world.Events.Add(49.8f, UseKnockbackImmunity);
+        world.Events.Add(61.7f, () => MoveEveryBot(AkhMornSpot, arriveBy: 68.9f));
     }
 
     public void Tick(FruP4CrystallizeTimeState stateParam, SimWorld worldParam, float delta)
@@ -107,7 +86,79 @@ public sealed class FruP4CrystallizeTimeJpAi : IScenarioAi<FruP4CrystallizeTimeS
             };
     }
 
-    private bool IsWestOfPair(PartyRole role) => WestToEast.First(r => state.Debuff(r) == state.Debuff(role)) == role;
+    private bool IsWestOfPair(PartyRole role) => Priority.First(r => state.Debuff(r) == state.Debuff(role)) == role;
+
+    // The routes the bots follow, in order: when they set off, and when they must be there by.
+    private (float At, IReadOnlyDictionary<CrystallizeTimeAssignment, CrystallizeTimeDestination> Route, float? ArriveBy)[] Routes() =>
+    [
+        (15.5f, state.SlowNorthwest ? PRE_HG_1_NW : PRE_HG_1_NE, 22.7f),
+        (23.3f, state.SlowNorthwest ? POST_HG_1_NW : POST_HG_1_NE, 25.9f),
+        (26f, PUDDLE_DODGE, null),
+        (26.7f, state.SlowNorthwest ? POST_KB_NW : POST_KB_NE, 28.2f),
+        (28.5f, state.SlowNorthwest ? POST_HG_2_NW : POST_HG_2_NE, 28.8f),
+        (29.8f, state.East ? POST_UD_E : POST_UD_W, 31.5f),
+        (31.5f, state.East ? POST_EARLY_SOAK_E : POST_EARLY_SOAK_W, 32f),
+        (33.6f, state.East ? POST_HG_3_E : POST_HG_3_W, 34.1f),
+        (34.6f, state.East ? POST_EXA_2_E : POST_EXA_2_W, 36.1f),
+        (36.5f, state.Corner switch
+        {
+            CrystallizeCorner.NW => POST_EXA_3_NW,
+            CrystallizeCorner.NE => POST_EXA_3_NE,
+            CrystallizeCorner.SE => POST_EXA_3_SE,
+            _ => POST_EXA_3_SW,
+        }, 38.1f),
+        (38.9f, state.Corner switch
+        {
+            CrystallizeCorner.NW => POST_EXA_4_NW,
+            CrystallizeCorner.NE => POST_EXA_4_NE,
+            CrystallizeCorner.SE => POST_EXA_4_SE,
+            _ => POST_EXA_4_SW,
+        }, 40.5f),
+    ];
+
+    // Shown before the fight: the strat decides every blue's puddle, so the party is told the rule.
+    public static IReadOnlyList<string> AssignmentPolicy =>
+    [
+        "P4 Crystallize Time (JP): fixed assignment, no markers. Red pairs split by priority "
+        + string.Join(" > ", Priority.Select(RoleLabel)) + ", the earlier one west.",
+        "JP labels vs the party panel: ST = OT, D1 = M1, D2 = M2, D3 = R1, D4 = R2.",
+        "Each blue cleanses in the head puddle of the red player the strat routes it to; the four pairs are announced as the debuffs go out. Step in yourself.",
+    ];
+
+    // Who takes whose head's puddle, in the order the routes send them, read off those same routes.
+    private void AnnouncePuddles()
+    {
+        foreach (var (blue, destination) in Routes().SelectMany(r => r.Route).Where(d => d.Value.Puddle is not null).DistinctBy(d => d.Key))
+        {
+            var source = destination.Puddle!.Value;
+            world.Announce($"Crystallize Time (JP fixed): {Describe(blue)} {RoleLabel(RoleOf(blue))} takes the head puddle of {Describe(source)} {RoleLabel(RoleOf(source))}");
+        }
+    }
+
+    private static string Describe(CrystallizeTimeAssignment assignment) => assignment switch
+    {
+        CrystallizeTimeAssignment.AeroWest => "Red Aero West",
+        CrystallizeTimeAssignment.AeroEast => "Red Aero East",
+        CrystallizeTimeAssignment.IceWest => "Red Ice West",
+        CrystallizeTimeAssignment.IceEast => "Red Ice East",
+        CrystallizeTimeAssignment.Eruption => "Blue Fire",
+        CrystallizeTimeAssignment.Ice => "Blue Ice",
+        CrystallizeTimeAssignment.Darkness => "Blue Dark",
+        _ => "Blue Water",
+    };
+
+    // The JP party labels the room and the strat's priority use.
+    private static string RoleLabel(PartyRole role) => role switch
+    {
+        PartyRole.MainTank => "MT",
+        PartyRole.OffTank => "ST",
+        PartyRole.RegenHealer => "H1",
+        PartyRole.ShieldHealer => "H2",
+        PartyRole.MeleeDpsA => "D1",
+        PartyRole.MeleeDpsB => "D2",
+        PartyRole.PhysRangedDps => "D3",
+        _ => "D4",
+    };
 
     private PartyRole RoleOf(CrystallizeTimeAssignment assignment) => assignments.First(a => a.Value == assignment).Key;
 
@@ -211,34 +262,53 @@ public sealed class FruP4CrystallizeTimeJpAi : IScenarioAi<FruP4CrystallizeTimeS
 
     private Vector3 RewindSpot(PartyRole role)
     {
-        var groupOne = role is PartyRole.MainTank or PartyRole.RegenHealer or PartyRole.MeleeDpsA or PartyRole.PhysRangedDps;
-        var tank = role.IsTank();
-        var leadEast = state.Corner is CrystallizeCorner.NW or CrystallizeCorner.SE ? groupOne : !groupOne;
-        var front = tank ? 22.7f : 20.5f;
-        var back = tank ? 18.2f : 15.4f;
-        var north = (state.North ? 1 : -1) * (leadEast ? back : front);
-        var east = (state.East ? 1 : -1) * (leadEast ? front : back);
-        return new Vector3(east * ReferenceScale, 0, -north * ReferenceScale);
+        var x = role switch
+        {
+            PartyRole.MainTank => -3.2f,
+            PartyRole.OffTank => 3.2f,
+            _ => 0f,
+        };
+        var z = role switch
+        {
+            PartyRole.MainTank => 10f,
+            PartyRole.OffTank => 9.8f,
+            _ => 9f + (int)role * 0.02f,
+        };
+        return new Vector3(x, 0, -z) * (state.North ? 1 : -1);
     }
 
-    private static Vector3 SevenToOneAkhMornWithTheOffTankSolo(PartyRole role) => role == PartyRole.OffTank ? new Vector3(9.3f, 0, 0) : Vector3.Zero;
+    private static Vector3 AkhMornSpot(PartyRole role) => role == PartyRole.OffTank ? new Vector3(9.3f, 0, 0) : Vector3.Zero;
 
-    private Vector3 SpiritTakerMarkerSpread(PartyRole role)
+    private Vector3 SpiritTakerSpot(PartyRole role)
     {
-        var relativeNorthOctant = role switch
+        var point = role switch
         {
-            PartyRole.MainTank => -0.7f,
-            PartyRole.OffTank => 0.7f,
-            PartyRole.PhysRangedDps => -1f,
-            PartyRole.CasterDps => 1f,
-            PartyRole.RegenHealer => -2f,
-            PartyRole.ShieldHealer => 2f,
-            PartyRole.MeleeDpsA => -3f,
-            _ => 3f,
+            PartyRole.MainTank => state.North ? new Vector3(-10, 0, -16.5f) : new Vector3(0, 0, -18),
+            PartyRole.OffTank => state.North ? new Vector3(0, 0, 18) : new Vector3(10, 0, 16.5f),
+            PartyRole.RegenHealer => new Vector3(-14, 0, 0),
+            PartyRole.ShieldHealer => new Vector3(14, 0, 0),
+            PartyRole.MeleeDpsA => new Vector3(-9.9f, 0, 9.9f),
+            PartyRole.MeleeDpsB => new Vector3(9.9f, 0, 9.9f),
+            PartyRole.PhysRangedDps => new Vector3(-9.9f, 0, -9.9f),
+            _ => new Vector3(9.9f, 0, -9.9f),
         };
-        var radius = role.IsTank() ? 17.6f : MarkerRadius;
-        var octant = relativeNorthOctant + (state.North ? 0 : 4);
-        var angle = octant * MathF.PI / 4;
-        return new Vector3(MathF.Sin(angle), 0, -MathF.Cos(angle)) * radius;
+        return state.North ? point : -point;
+    }
+
+    private void SpreadForSpiritTaker()
+    {
+        puddleTargets.Clear();
+        foreach (var bot in Bots())
+        {
+            var role = ((ISimPartyMember)bot).Role;
+            ((ISimPartyMember)bot).UseAction(JobActions.Sprint);
+            CancelPendingMove(role);
+            bot.MoveTo(SpiritTakerSpot(role), AiManager.SprintSpeed);
+        }
+    }
+
+    private void UseKnockbackImmunity()
+    {
+        foreach (var bot in Bots()) bot.AddStatus(KnockbackImmunity.ArmsLength, 6f);
     }
 }

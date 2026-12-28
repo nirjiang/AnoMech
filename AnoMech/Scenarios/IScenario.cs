@@ -14,10 +14,13 @@ public interface IScenario : IWorldEventListener
     // Its phase — usually `=> TopZone.P5`.
     IPhase Phase { get; }
 
+    // The arena state when this scenario starts, if it opens earlier than the other scenarios in its phase.
+    IPhase StartingPhase => Phase;
+
     bool SupportsSolo => false;
 
-    // Core replication works for any scenario; this also needs the debug-bot AI replay plumbing
-    // (IMultiplayerReplayable).
+    // Core replication works for any scenario. A peer's own debug bot also needs the AI replay
+    // plumbing (IMultiplayerReplayable); without it the host refuses to start with one.
     bool SupportsMultiplayer => false;
 
     // Selectable strats. Run's selectedAi indexes this (null = solo); region buttons derive

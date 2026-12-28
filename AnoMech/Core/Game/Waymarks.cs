@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Numerics;
+using AnoMech.Scenarios;
 
 namespace AnoMech.Core.Game;
 
@@ -29,6 +30,11 @@ public static class WaymarkPresets
             new(WaymarkSlot.Three, new Vector3( 8.628f, 0,  8.628f)),
             new(WaymarkSlot.Four,  new Vector3(-8.765f, 0,  8.628f)),
         ]);
+
+    // The region's strats are drawn on Zenith, so it takes no other layout. FRU's own JP scenarios (region
+    // variants and duties) number their corners from the northeast and leave the choice open.
+    internal static bool UsesZenithOnly(IScenario scenario, string? region)
+        => region is "JP" or "JP · Mana" && scenario is not (IScenarioRegionVariant or IDutyScenario);
 
     // Ring of A,1,B,2,C,3,D,4 spaced 45° apart, A at north going clockwise.
     // Angle convention: offset = (sin(a)*r, 0, cos(a)*r), a=π is north (-Z).

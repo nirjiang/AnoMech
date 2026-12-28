@@ -1,5 +1,6 @@
 using System;
 using System.Numerics;
+using AnoMech.Core.Combat;
 
 namespace AnoMech.Core.Native.Interfaces;
 
@@ -23,6 +24,10 @@ public interface IZoneControl : IDisposable
     // False when refused; nothing is loaded then. The player is synced to the duty's level and
     // item level.
     bool Enter(uint territoryId, Vector3 playerSpawn);
+
+    // The local player's critical hit and direct hit rate at the sync Enter applied, read when asked. Null, with why
+    // in the log, where the duty's sync isn't one it can work out.
+    CombatStats? SyncedCombatStats();
 
     // Back to the inn territory and position.
     void Revert();

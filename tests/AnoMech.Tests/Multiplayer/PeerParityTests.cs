@@ -1,5 +1,10 @@
 using AnoMech.Core.Game.Party;
+using AnoMech.Core.Native.Interfaces;
+using AnoMech.Core.UserActions;
+using AnoMech.Multiplayer;
 using AnoMech.Scenarios;
+using AnoMech.Scenarios.Umad.P3LimitCut;
+using FFXIVClientStructs.FFXIV.Client.Game;
 
 namespace AnoMech.Tests;
 
@@ -16,11 +21,45 @@ public class PeerParityTests
 
     private static IEnumerable<IScenario> Scenarios => ScenarioCatalog.Create().Scenarios.Where(s => s.SupportsMultiplayer);
 
+    // A bot peer needs the scenario to replay its Ai on the peer (IMultiplayerReplayable).
+    private static IEnumerable<IScenario> BotPeerScenarios => Scenarios.Where(MultiplayerManager.ReplaysOnPeers);
+
+    [Test]
+    public void ThePeersStartingLimitBreakHudUpdatesOnceInAnExistingMechanic()
+    {
+        var run = MultiplayerRun.Play(typeof(UmadP3LimitCutScenario), 0, 1, Host, [new PlayerSeat(PeerSeat, false)], immortal: true);
+        Assert.That(run.Failure, Is.Null);
+        foreach (var client in run.Peers.Prepend(run.Host))
+            Assert.That(client.Fake.Timeline.Rows.Count(row => row["kind"] == "ac_self" && row["id"] == "0x1F9"
+                && row["p"].StartsWith("0x3,0x7530,", StringComparison.Ordinal)), Is.EqualTo(1), client.Name);
+    }
+
+    [Test]
+    public void APeerLimitBreakInAnExistingMechanicSpendsAndUpdatesTheHudOnce()
+    {
+        var run = MultiplayerRun.Play(typeof(UmadP3LimitCutScenario), 0, 1, Host, [new PlayerSeat(PeerSeat, false)], immortal: true,
+            inputs: [(10, 1, peer =>
+            {
+                var player = peer.Game.Player!;
+                var id = LimitBreakHandler.ActionId(peer.Fake.BattleCharas.Player.ClassJob, 3);
+                Assert.That(peer.Game.World.Party.LimitBreak.FilledBars, Is.EqualTo(3));
+                peer.Fake.UserActions.Act(new PlayerAction(PlayerActionStep.Resolved, ActionType.Action, id, (ulong)player.GameObjectId));
+                EnabledJobActionHandler.OnAction(ActionType.Action, id, (ulong)player.GameObjectId);
+            })]);
+
+        Assert.That(run.Failure, Is.Null);
+        Assert.That(run.InputsLeft, Is.Zero);
+        foreach (var client in run.Peers.Prepend(run.Host))
+            Assert.That(client.Fake.Timeline.Rows.Count(row => row["kind"] == "ac_self" && row["id"] == "0x1F9"
+                && row["p"].StartsWith("0x3,0x0,", StringComparison.Ordinal)), Is.EqualTo(1), client.Name);
+    }
+
     // A bot peer plays its seat through the whole fight on its own client. A player who never
     // touches the controls leaves the host immortal, so nobody dies and the fight runs to its end.
     private static IEnumerable<TestCaseData> CleanLink() =>
         from scenario in Scenarios
         from bot in new[] { true, false }
+        where !bot || MultiplayerManager.ReplaysOnPeers(scenario)
         select new TestCaseData(scenario.GetType(), bot).SetArgDisplayNames(scenario.FullName(), bot ? "bot peer" : "player peer");
 
     [TestCaseSource(nameof(CleanLink))]
@@ -28,7 +67,7 @@ public class PeerParityTests
         => Verify(MultiplayerRun.Play(scenarioType, 0, 1, Host, [new PlayerSeat(PeerSeat, bot)], immortal: !bot));
 
     private static IEnumerable<TestCaseData> BadLinks() =>
-        from scenario in Scenarios
+        from scenario in BotPeerScenarios
         from link in BadConnections.All
         select new TestCaseData(scenario.GetType(), link).SetArgDisplayNames(scenario.FullName(), link.Name);
 
@@ -37,7 +76,7 @@ public class PeerParityTests
         => Verify(MultiplayerRun.Play(scenarioType, 0, 1, Host, [new PlayerSeat(PeerSeat)], link, link));
 
     private static IEnumerable<TestCaseData> Restarts() =>
-        from scenario in Scenarios
+        from scenario in BotPeerScenarios
         select new TestCaseData(scenario.GetType()).SetArgDisplayNames(scenario.FullName());
 
     // The stay's next run: its stage comes from the host as well, onto an arena already the

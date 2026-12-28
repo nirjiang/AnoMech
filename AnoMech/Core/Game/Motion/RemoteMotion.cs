@@ -58,7 +58,8 @@ internal sealed class RemoteMotion(Func<IBattleCharaProxy?> proxy, Coordinates c
     private (SimCharacter? Target, float Speed) lastFollow;
 
     public override Vector3 Position => targetPosition ?? modelPosition;
-    public override float Rotation => rotation;
+    // The pose's facing, like its spot; `rotation` is only the model easing into it.
+    public override float Rotation => targetPosition is null ? rotation : targetRotation;
     public override bool IsMoving => false;
 
     // As the owner's client reported it.
@@ -169,6 +170,9 @@ internal sealed class RemoteMotion(Func<IBattleCharaProxy?> proxy, Coordinates c
             case ForcedMove.Follow follow:
                 ForceFollow(follow.Target, follow.Speed);
                 return;
+            // The owner's client draws itself in from the ActionEffect it replays; its pose follows.
+            case ForcedMove.Attract:
+                return;
             // The owner is sent a heading, taken from where this copy has them.
             case ForcedMove.PushAway away:
                 var position = Position;
@@ -185,7 +189,7 @@ internal sealed class RemoteMotion(Func<IBattleCharaProxy?> proxy, Coordinates c
             // This copy snaps too, so mechanics read the new spot until the owner's next pose.
             case ForcedMove.Teleport teleport:
                 SetPlacement(teleport.To);
-                if (targetPosition != null) targetPosition = teleport.To.Position;
+                if (targetPosition != null) (targetPosition, targetRotation) = (teleport.To.Position, teleport.To.Rotation);
                 poseVelocity = Vector3.Zero;
                 break;
         }

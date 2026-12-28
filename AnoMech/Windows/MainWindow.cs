@@ -17,6 +17,8 @@ using SessionStatus = AnoMech.Core.Game.SessionStatus;
 using PracticeLoop = AnoMech.Core.Game.PracticeLoop;
 using AnoMech.Core.SimObjects;
 using AnoMech.Scenarios;
+using AnoMech.Scenarios.Fru;
+using AnoMech.Scenarios.Fru.P1ToP5;
 using AnoMech.Scenarios.Umad;
 using Presets = AnoMech.Core.Game.WaymarkPresets;
 using static AnoMech.Core.Game.Game;
@@ -50,13 +52,15 @@ public unsafe class MainWindow : Window, IDisposable
     private readonly HashSet<IScenario> japanEntries = Plugin.Game.Catalog.Scenarios.Where(s => UmadMenu.Includes(s, true)).ToHashSet();
     private readonly HashSet<IScenario> regularEntries = Plugin.Game.Catalog.Scenarios.Where(s => UmadMenu.Includes(s, false)).ToHashSet();
     private string Ui(string original, string chinese) => umadJapan ? chinese : original;
-    private int EffectiveWaymark => _selectedStratGroup == "JP" && _selectedScenario is { } scenario
+    private int EffectiveWaymark => _selectedScenario is { } scenario && Presets.UsesZenithOnly(scenario, _selectedStratGroup)
         ? scenario.Phase.Zone.WaymarkPresets.ToList().IndexOf(Presets.Zenith)
         : _selectedWaymark;
     internal CustomSetWindow CustomPanel { get; }
     internal ScenarioPanelWindow ScenarioPanel { get; }
     internal PartyPanelWindow PartyPanel { get; }
     private readonly MultiplayerUi multiplayerUi;
+    private readonly ScenarioRegionMenu scenarioRegions;
+    private readonly FruMenuGroup[] fruGroups;
     internal Vector2 ScenarioPanelAnchor { get; private set; }
     internal Vector2 RightPanelAnchor { get; private set; }
     internal float ScenarioPanelHeight { get; private set; }
@@ -82,12 +86,15 @@ public unsafe class MainWindow : Window, IDisposable
     private int _selectedWaymark;
     private readonly Dictionary<IZone, int> _waymarkMemory = new();
 
-    // Seed for the next Start: empty rolls a fresh one each time, a number replays it every time.
-#if DEBUG
-    private int? SelectedSeed => int.TryParse(_seedText.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var seed) ? seed : null;
+    // Seed for the next Start: empty rolls a fresh one each time, a number replays it every time. A
+    // release build offers it for the whole FRU duty only.
+    private int? SelectedSeed => SeedApplies(_selectedScenario)
+        && int.TryParse(_seedText.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var seed) ? seed : null;
     private string _seedText = "";
+#if DEBUG
+    private static bool SeedApplies(IScenario? scenario) => true;
 #else
-    private int? SelectedSeed => null;
+    private static bool SeedApplies(IScenario? scenario) => scenario is FruP1ToP5Scenario;
 #endif
 
     // The region/group label currently selected in the strat picker, for scenarios that
@@ -139,6 +146,8 @@ public unsafe class MainWindow : Window, IDisposable
         ScenarioPanel = new ScenarioPanelWindow(this);
         PartyPanel = new PartyPanelWindow(this, Plugin.Multiplayer);
         multiplayerUi = new MultiplayerUi(plugin);
+        scenarioRegions = new ScenarioRegionMenu(Plugin.Game.Catalog);
+        fruGroups = FruMenuGroup.Create(Plugin.Game.Catalog);
         IsOpen = false;
         RestoreSelectedScenario();
 
@@ -173,12 +182,12 @@ public unsafe class MainWindow : Window, IDisposable
 
     private void FollowSet(Core.Game.RunScenarioParams step)
     {
-        var group = step.SelectedAi is int index ? step.Scenario.AiStrats[index].Group : null;
+        var group = step.SelectedAi is int index ? scenarioRegions.Region(step.Scenario, step.Scenario.AiStrats[index]) : null;
         SelectScenario(step.Scenario, persist: false, japan: group == "JP");
         _selectedStratGroup = group;
         _selectedStrat = step.SelectedAi ?? 0;
         _roleOverride = (step.Party as Core.Game.Party.LocalPartyProvider)?.RoleOverride;
-        if (group != "JP") _selectedWaymark = step.SelectedWaymark;
+        if (!Presets.UsesZenithOnly(step.Scenario, group)) _selectedWaymark = step.SelectedWaymark;
     }
 
     public void Dispose()
@@ -349,8 +358,18 @@ public unsafe class MainWindow : Window, IDisposable
         foreach (var zone in Plugin.Game.Catalog.Zones)
         {
             widest = Math.Max(widest, ImGui.CalcTextSize(zone.Name).X + style.IndentSpacing);
+            if (zone is FruZone)
+            {
+                foreach (var group in fruGroups)
+                {
+                    widest = Math.Max(widest, ImGui.CalcTextSize(group.Name).X + style.IndentSpacing * 2);
+                    foreach (var item in group.Entries)
+                        widest = Math.Max(widest, ImGui.CalcTextSize(item.Label).X + style.IndentSpacing * 2);
+                }
+                continue;
+            }
             foreach (var phase in Plugin.Game.Catalog.PhasesOf(zone))
-                foreach (var scenario in Plugin.Game.Catalog.ScenariosOf(phase))
+                foreach (var scenario in scenarioRegions.ScenariosOf(phase))
                     widest = Math.Max(widest, ImGui.CalcTextSize(scenario.DisplayName()).X + style.IndentSpacing);
         }
         foreach (var scenario in japanEntries)
@@ -417,41 +436,67 @@ public unsafe class MainWindow : Window, IDisposable
     {
         var inSession = InSession;
         var guest = IsGuest;
+        var locked = inSession && Plugin.Multiplayer.Session.Started;
         var buttonPadding = ImGui.GetStyle().FramePadding;
         buttonPadding.X += ScenarioButtonExtraPadding * ImGuiHelpers.GlobalScale;
         ImGui.PushStyleVar(ImGuiStyleVar.FramePadding, buttonPadding);
         ImGui.PushStyleVar(ImGuiStyleVar.ButtonTextAlign, new Vector2(0f, 0.5f));
-        foreach (var phase in Plugin.Game.Catalog.PhasesOf(zone))
-            foreach (var scenario in Plugin.Game.Catalog.ScenariosOf(phase))
+        var primary = _selectedScenario is { } current ? scenarioRegions.Primary(current) : null;
+        if (zone is FruZone)
+        {
+            foreach (var group in fruGroups)
             {
-                if (!(japan ? japanEntries : regularEntries).Contains(scenario)) continue;
-                var selected = _selectedScenario == scenario && japan == umadJapan;
-                var mpUnsupported = inSession && !scenario.SupportsMultiplayer;
-                if (selected) PushSelectedScenarioStyle();
-                else PushScenarioHoverStyle();
-                // Zone-qualified: two zones can hold same-named scenarios (UMAD and UCOB
-                // both have a P5 "Exaflares"), and a shared ImGui id makes the second
-                // button unclickable.
-                ImGui.PushID(scenario.FullName());
-                var buttonWidth = sectionRight - ImGui.GetCursorScreenPos().X;
-                ImGui.BeginDisabled(mpUnsupported || guest || Plugin.Practice.InSet);
-                var clicked = ImGui.Button(UmadMenu.Label(scenario, japan), new Vector2(buttonWidth, 0));
-                ImGui.EndDisabled();
-                if ((mpUnsupported || guest) && ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
-                    ImGui.SetTooltip(guest ? "The host picks the scenario." : "This scenario doesn't support multiplayer.");
-                if (selected)
-                {
-                    DrawSelectionAccent();
-                    ImGui.PopStyleColor(3);
-                }
-                else
-                {
-                    ImGui.PopStyleColor(2);
-                }
-                ImGui.PopID();
-                if (clicked) SelectScenario(scenario, japan: japan);
+                ImGui.SetNextItemOpen(group.Entries.Any(item => item.Scenario == primary), ImGuiCond.Once);
+                if (!ImGui.TreeNodeEx($"{group.Name}###fru-{group.Name}", ImGuiTreeNodeFlags.FramePadding)) continue;
+                foreach (var item in group.Entries) DrawButton(item.Scenario, item.Label, item.Tooltip);
+                ImGui.TreePop();
             }
+        }
+        else
+        {
+            foreach (var phase in Plugin.Game.Catalog.PhasesOf(zone))
+                foreach (var scenario in scenarioRegions.ScenariosOf(phase))
+                    if ((japan ? japanEntries : regularEntries).Contains(scenario))
+                        DrawButton(scenario, UmadMenu.Label(scenario, japan), null);
+        }
         ImGui.PopStyleVar(2);
+
+        void DrawButton(IScenario scenario, string label, string? tooltip)
+        {
+            var selected = primary == scenario && japan == umadJapan;
+            var mpUnsupported = inSession && !scenario.SupportsMultiplayer;
+            if (selected) PushSelectedScenarioStyle();
+            else PushScenarioHoverStyle();
+            // Zone-qualified: two zones can hold same-named scenarios (UMAD and UCOB
+            // both have a P5 "Exaflares"), and a shared ImGui id makes the second
+            // button unclickable.
+            ImGui.PushID(scenario.FullName());
+            var buttonWidth = sectionRight - ImGui.GetCursorScreenPos().X;
+            ImGui.BeginDisabled(mpUnsupported || guest || locked || Plugin.Practice.InSet);
+            var clicked = ImGui.Button(label, new Vector2(buttonWidth, 0));
+            ImGui.EndDisabled();
+            if ((mpUnsupported || guest || locked) && ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
+                ImGui.SetTooltip(guest ? "The host picks the scenario." : locked ? LockedWhileRunning : "This scenario doesn't support multiplayer.");
+            else if (tooltip != null && ImGui.IsItemHovered())
+            {
+                ImGui.BeginTooltip();
+                ImGui.PushTextWrapPos(ImGui.GetFontSize() * 28);
+                ImGui.TextUnformatted(tooltip);
+                ImGui.PopTextWrapPos();
+                ImGui.EndTooltip();
+            }
+            if (selected)
+            {
+                DrawSelectionAccent();
+                ImGui.PopStyleColor(3);
+            }
+            else
+            {
+                ImGui.PopStyleColor(2);
+            }
+            ImGui.PopID();
+            if (clicked) SelectScenario(scenarioRegions.Resolve(scenario, _stratGroupMemory.GetValueOrDefault(scenario)), japan: japan);
+        }
     }
 
     private void RestoreSelectedScenario()
@@ -485,7 +530,11 @@ public unsafe class MainWindow : Window, IDisposable
         if (_selectedWaymark < 0 || _selectedWaymark >= scenario.Phase.Zone.WaymarkPresets.Count)
             _selectedWaymark = 0;
         // Restore the last region picked for this scenario; ReconcileStrat snaps null to its first region.
-        _selectedStratGroup = _stratGroupMemory.GetValueOrDefault(scenario);
+        var remembered = _stratGroupMemory.GetValueOrDefault(scenarioRegions.Primary(scenario));
+        _selectedStratGroup = scenarioRegions.HasVariants(scenario) && (remembered is null || scenarioRegions.Resolve(scenario, remembered) != scenario)
+            ? scenarioRegions.DefaultRegion(scenario)
+            : remembered;
+        if (_selectedStratGroup is { } region) _stratGroupMemory[scenarioRegions.Primary(scenario)] = region;
         ReconcileStrat();
 
         if (persist)
@@ -497,15 +546,12 @@ public unsafe class MainWindow : Window, IDisposable
     }
 
     private const string MpDisabledReason = "Disabled in a multiplayer session.";
+    private const string LockedWhileRunning = "Locked while the fight is running.";
 
     // Distinct, ordered region labels from the strats' IScenarioAi.Group; empty = ungrouped.
-    private IReadOnlyList<string> StratGroups(IScenario scenario)
-    {
-        var groups = new List<string>();
-        foreach (var ai in scenario.AiStrats)
-            if (ai.Group is { } g && (scenario.Phase.Zone is not UmadZone || (g == "JP") == umadJapan) && !groups.Contains(g)) groups.Add(g);
-        return groups;
-    }
+    private IReadOnlyList<string> StratGroups(IScenario scenario) => scenario.Phase.Zone is UmadZone
+        ? scenarioRegions.Groups(scenario).Where(group => (group == "JP") == umadJapan).ToArray()
+        : scenarioRegions.Groups(scenario);
 
     private void DrawMainContent()
     {
@@ -553,38 +599,60 @@ public unsafe class MainWindow : Window, IDisposable
 
     // Every frame, Setup expanded or not: both Start buttons read these.
     // In a session the role comes from the Party panel seat, and only the host's region/strat
-    // is broadcast and run; each is reset, not just disabled, so a stale pick can't apply.
+    // is broadcast and run; a guest shows the host's, or nothing while the host's isn't ready.
     private void ReconcileSetup(bool mpConnected, bool mpGuest)
     {
         if (mpConnected) _roleOverride = null;
         if (mpGuest)
         {
-            _selectedStrat = 0;
-            _selectedStratGroup = null;
+            var strats = _selectedScenario!.AiStrats;
+            var hostStrat = Plugin.Multiplayer.Session.SelectedAi;
+            _selectedStrat = Plugin.Multiplayer.TryResolveScenario() == _selectedScenario && hostStrat >= 0 && hostStrat < strats.Count
+                ? hostStrat
+                : -1;
+            _selectedStratGroup = _selectedStrat >= 0 ? scenarioRegions.Region(_selectedScenario, strats[_selectedStrat]) : null;
+            return;
         }
         ReconcileStrat();
     }
 
-#if DEBUG
     private void DrawSeedControl()
     {
         ImGui.SetNextItemWidth(120f * ImGuiHelpers.GlobalScale);
         ImGui.InputTextWithHint("Seed##run-seed", "random", ref _seedText, 16, ImGuiInputTextFlags.CharsDecimal);
+        if (ImGui.IsItemHovered())
+            ImGui.SetTooltip("Replays the run's random draws, not anyone's inputs or the network's timing.");
         if (_seedText.Length > 0)
         {
             ImGui.SameLine();
             if (ImGui.SmallButton("Clear##run-seed")) _seedText = "";
         }
 
-        // The world keeps its last run's Rng until the next start reseeds it.
-        var lastText = Plugin.Game.World.Rng.Seed.ToString(CultureInfo.InvariantCulture);
-        ImGui.TextUnformatted($"Last seed: {lastText}");
-        ImGui.SameLine();
-        if (ImGui.SmallButton("Reuse##last-seed")) _seedText = lastText;
-        ImGui.SameLine();
-        if (ImGui.SmallButton("Copy##last-seed")) ImGui.SetClipboardText(lastText);
+        // A run Start has rolled, not the world's seed from before any run; a guest's run is the host's.
+        if (Plugin.Game.LastRun is not { StartedAt: { } startedAt } last)
+            ImGui.TextUnformatted("Last seed: no run yet");
+        else
+        {
+            if (last.Mode == AnoMech.Core.Game.SessionMode.Peer)
+                ImGui.TextUnformatted($"Last run #{last.RunNumber} ({startedAt:HH:mm:ss}) was the host's: its seed is in the host's log");
+            else
+            {
+                var lastText = last.Seed.ToString(CultureInfo.InvariantCulture);
+                ImGui.TextUnformatted($"Last seed: {lastText} (run #{last.RunNumber}, {startedAt:HH:mm:ss})");
+                ImGui.SameLine();
+                if (ImGui.SmallButton("Reuse##last-seed")) _seedText = lastText;
+                ImGui.SameLine();
+                if (ImGui.SmallButton("Copy##last-seed")) ImGui.SetClipboardText(lastText);
+            }
+            // A run with no logged result, a practice's included, reads as its status.
+            ImGui.TextUnformatted(last.Result is { } result ? $"Result ({last.ResultAt:HH:mm:ss}): {result}"
+                : last.Ended && last.Scenario is IDutyScenario ? "Ended with no result"
+                : $"Status: {last.Status}{(last.Ended ? " (ended)" : "")}");
+        }
         ImGui.Separator();
     }
+
+#if DEBUG
 
     // In a session MultiplayerManager owns DebugBotControl.Enabled per run, so route through its
     // sticky toggle (as the Party panel does); solo nothing else writes the flag.
@@ -623,10 +691,11 @@ public unsafe class MainWindow : Window, IDisposable
         var groups = StratGroups(scenario);
         if (groups.Count == 0)
         {
-            if (strats.Count > 1) _selectedStrat = Math.Clamp(_selectedStrat, 0, strats.Count - 1);
+            if (strats.Count > 0) _selectedStrat = Math.Clamp(_selectedStrat, 0, strats.Count - 1);
             return;
         }
-        if (!GroupsContain(groups, _selectedStratGroup)) _selectedStratGroup = groups[0];
+        if (!GroupsContain(groups, _selectedStratGroup))
+            _selectedStratGroup = scenarioRegions.HasVariants(scenario) ? scenarioRegions.DefaultRegion(scenario) : groups[0];
         var inRegion = RegionStrats(strats);
         if (inRegion.Count == 0) _selectedStrat = -1;
         else if (!inRegion.Contains(_selectedStrat)) _selectedStrat = inRegion[0];
@@ -636,7 +705,7 @@ public unsafe class MainWindow : Window, IDisposable
     {
         var inRegion = new List<int>();
         for (var i = 0; i < strats.Count; i++)
-            if (strats[i].Group == _selectedStratGroup) inRegion.Add(i);
+            if (scenarioRegions.Region(_selectedScenario!, strats[i]) == _selectedStratGroup) inRegion.Add(i);
         return inRegion;
     }
 
@@ -658,9 +727,10 @@ public unsafe class MainWindow : Window, IDisposable
             {
                 if (SettingsGrid.Begin("##scenario-setup-grid"))
                 {
+                    var locked = inSession && Plugin.Multiplayer.Session.Started;
                     if (!inSession) DrawRoleSelector();
-                    DrawStratSelector(mpGuest);
-                    DrawWaymarkSelector();
+                    DrawStratSelector(mpGuest, locked);
+                    DrawWaymarkSelector(mpGuest, locked);
                     SettingsGrid.End();
                 }
                 ImGui.TreePop();
@@ -668,6 +738,7 @@ public unsafe class MainWindow : Window, IDisposable
             ImGui.Spacing();
         }
 
+        scenario = _selectedScenario ?? scenario;
         if (scenario is AnoMech.Scenarios.Umad.P3BlackHole.UmadP3BlackHoleScenario
             && HasStartableStrat() && scenario.AiStrats[_selectedStrat].Group != "JP")
             ImGui.TextWrapped("目前 Original 打法沒有自動頭上標記。要練習隨機標記接線，請選「妖星亂舞 → P3 黑洞」。");
@@ -685,6 +756,17 @@ public unsafe class MainWindow : Window, IDisposable
             ImGui.TreePop();
         }
 
+#if !DEBUG
+        if (SeedApplies(scenario))
+        {
+            ImGui.Spacing();
+            if (ImGui.TreeNodeEx("Seed###run-seed-v1", ImGuiTreeNodeFlags.FramePadding))
+            {
+                DrawSeedControl();
+                ImGui.TreePop();
+            }
+        }
+#endif
 #if DEBUG
         ImGui.Spacing();
         if (ImGui.TreeNodeEx("Debug###debug-v3",
@@ -715,7 +797,10 @@ public unsafe class MainWindow : Window, IDisposable
         ImGui.SameLine();
         ImGui.TextDisabled($"{Ui(scenario.Phase.Zone.Name, UmadMenu.JapanTitle)} —");
         ImGui.SameLine(0f, 4f * uiScale);
-        ImGui.TextUnformatted(UmadMenu.Label(scenario, umadJapan));
+        var primary = scenarioRegions.Primary(scenario);
+        ImGui.TextUnformatted(primary.Phase.Zone is FruZone
+            ? fruGroups.SelectMany(group => group.Entries).Single(item => item.Scenario == primary).Title
+            : UmadMenu.Label(primary, umadJapan));
         DrawRunStatus(game);
 
         var dividerColor = StyleColor(ImGuiCol.TextDisabled);
@@ -751,11 +836,12 @@ public unsafe class MainWindow : Window, IDisposable
         if (game.LastRun is not { } run) return RunActive ? (Ui("Running", "進行中"), RunningColor) : idle;
         if (run.Ended && run.Scenario != _selectedScenario) return idle;
         var status = run.Status;
-        if (IsFailed(status)) return (Ui("Failed", "失敗"), FailedColor);
+        var practice = run.Scenario is IDutyScenario { IsCheckpointPractice: true };
+        if (IsFailed(status)) return (practice ? "Practice failed" : Ui("Failed", "失敗"), FailedColor);
         return status switch
         {
-            SessionStatus.Succeeded => (Ui("Cleared", "成功"), RunningColor),
-            SessionStatus.CompletedWithMistake => (Ui("Cleared with mistakes", "完成但有失誤"), MistakeColor),
+            SessionStatus.Succeeded => (practice ? "Practice cleared" : Ui("Cleared", "成功"), RunningColor),
+            SessionStatus.CompletedWithMistake => (practice ? "Practice cleared with mistakes" : Ui("Cleared with mistakes", "完成但有失誤"), MistakeColor),
             _ when run.Ended => (Ui("Stopped", "已停止"), StyleColor(ImGuiCol.TextDisabled)),
             SessionStatus.RunningWithMistake => (Ui("Running with mistakes", "進行中（有失誤）"), MistakeColor),
             _ => (Ui("Running", "進行中"), RunningColor),
@@ -963,6 +1049,20 @@ public unsafe class MainWindow : Window, IDisposable
         if (mpActive && ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
             ImGui.SetTooltip(MpDisabledReason);
         ImGui.SameLine();
+        ImGui.BeginDisabled(mpActive);
+        var keepGoing = Plugin.Config.KeepGoingAfterHits;
+        if (ImGui.Checkbox(Ui("Keep going after hits", "中招後繼續"), ref keepGoing))
+        {
+            Plugin.Config.KeepGoingAfterHits = keepGoing;
+            Plugin.Config.Save();
+        }
+        ImGui.EndDisabled();
+        if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
+            ImGui.SetTooltip(mpActive
+                ? MpDisabledReason
+                : Ui("Survive lethal hits at full HP and show mistakes in a separate window. Enrages and failed checkpoints still end the run.",
+                    "受到致命傷害時補滿血繼續，並在另一個視窗列出失誤。時間切與未通過的檢查點仍會結束練習。"));
+        ImGui.SameLine();
         // A host rerunning on its own would desync the session, so this is solo-only.
         if (mpActive) practice.AutoRestart = false;
         ImGui.BeginDisabled(mpActive || practice.InSet);
@@ -980,10 +1080,11 @@ public unsafe class MainWindow : Window, IDisposable
     // Drawn below the strat picker for scenarios that declare WaymarkPresets. _selectedWaymark
     // is the index passed to RunScenario on Start; changing it while a scenario is loaded
     // re-places the markers immediately (same live-feedback loop as the position readout).
-    private void DrawWaymarkSelector()
+    // A guest only shows the host's layout, blank while the host hasn't picked this scenario.
+    private void DrawWaymarkSelector(bool mpGuest, bool locked)
     {
         if (_selectedScenario is null) return;
-        if (_selectedStratGroup == "JP")
+        if (Presets.UsesZenithOnly(_selectedScenario, _selectedStratGroup))
         {
             SettingsGrid.Row(Ui("Waymarks:", "場標"));
             ImGui.TextUnformatted(Presets.Zenith.Name);
@@ -998,12 +1099,26 @@ public unsafe class MainWindow : Window, IDisposable
 
         SettingsGrid.Row("Waymarks:");
         ImGui.SetNextItemWidth(SetupDropdownWidth * ImGuiHelpers.GlobalScale);
+        if (mpGuest)
+        {
+            var hostWaymark = Plugin.Multiplayer.TryResolveScenario() == _selectedScenario ? Plugin.Multiplayer.Session.SelectedWaymark : -1;
+            ImGui.BeginDisabled();
+            ImGui.Combo("##waymarks", ref hostWaymark, labels, labels.Length);
+            ImGui.EndDisabled();
+            if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
+                ImGui.SetTooltip("Only the host's selection is used in multiplayer.");
+            return;
+        }
+        ImGui.BeginDisabled(locked);
         if (ImGui.Combo("##waymarks", ref _selectedWaymark, labels, labels.Length))
         {
             _waymarkMemory[_selectedScenario.Phase.Zone] = _selectedWaymark;
             if (Plugin.Game.World.Map.IsInInstance)
                 Plugin.Game.World.PlaceWaymarks(presets[_selectedWaymark].Markers);
         }
+        ImGui.EndDisabled();
+        if (locked && ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
+            ImGui.SetTooltip(LockedWhileRunning);
     }
 
     private static readonly string[] JapanRoles = ["自動", "MT", "ST", "H1", "H2", "D1", "D2", "D3", "D4"];
@@ -1022,7 +1137,7 @@ public unsafe class MainWindow : Window, IDisposable
     // Only meaningful when a scenario offers more than one strat; hidden otherwise.
     // When the scenario declares StratGroups, a region-button row is drawn above the
     // dropdown and the dropdown is filtered to the selected region.
-    private void DrawStratSelector(bool mpGuest)
+    private void DrawStratSelector(bool mpGuest, bool locked)
     {
         if (_selectedScenario is null) return;
         var strats = _selectedScenario.AiStrats;
@@ -1034,7 +1149,7 @@ public unsafe class MainWindow : Window, IDisposable
             return;
         }
         if (groups.Count == 0 && strats.Count <= 1) return;
-        ImGui.BeginDisabled(mpGuest);
+        ImGui.BeginDisabled(mpGuest || locked);
         if (groups.Count > 0)
             DrawGroupedStratSelector(strats, groups);
         else
@@ -1046,8 +1161,8 @@ public unsafe class MainWindow : Window, IDisposable
             ImGui.Combo("##strat", ref _selectedStrat, labels, labels.Length);
         }
         ImGui.EndDisabled();
-        if (mpGuest && ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
-            ImGui.SetTooltip("Only the host's selection is used in multiplayer.");
+        if ((mpGuest || locked) && ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
+            ImGui.SetTooltip(mpGuest ? "Only the host's selection is used in multiplayer." : LockedWhileRunning);
     }
 
     // Region buttons + a region-filtered strat dropdown, over the pick ReconcileStrat keeps valid.
@@ -1063,8 +1178,10 @@ public unsafe class MainWindow : Window, IDisposable
             ImGui.PushID($"region{i}");
             if (ImGui.Button(group))
             {
+                var target = scenarioRegions.Resolve(_selectedScenario!, group);
+                if (target != _selectedScenario) SelectScenario(target);
                 _selectedStratGroup = group;
-                _stratGroupMemory[_selectedScenario!] = group; // remember across scenario switches
+                _stratGroupMemory[scenarioRegions.Primary(_selectedScenario!)] = group;
                 ReconcileStrat();
                 if (Plugin.Game.World.Map.IsInInstance && EffectiveWaymark >= 0)
                     Plugin.Game.World.PlaceWaymarks(_selectedScenario!.Phase.Zone.WaymarkPresets[EffectiveWaymark].Markers);
@@ -1073,6 +1190,7 @@ public unsafe class MainWindow : Window, IDisposable
             if (selected) ImGui.PopStyleColor();
         }
 
+        strats = _selectedScenario!.AiStrats;
         var filtered = RegionStrats(strats);
         SettingsGrid.Row("Strategy:");
         if (filtered.Count == 0)
@@ -1096,7 +1214,7 @@ public unsafe class MainWindow : Window, IDisposable
         if (StratGroups(scenario).Count == 0) return true;
         var strats = scenario.AiStrats;
         return _selectedStrat >= 0 && _selectedStrat < strats.Count
-            && strats[_selectedStrat].Group == _selectedStratGroup;
+            && scenarioRegions.Region(scenario, strats[_selectedStrat]) == _selectedStratGroup;
     }
 
     private static bool GroupsContain(IReadOnlyList<string> groups, string? group)

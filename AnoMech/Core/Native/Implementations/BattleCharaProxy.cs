@@ -301,16 +301,45 @@ internal sealed unsafe class BattleCharaProxy : IBattleCharaProxy
         return sequence;
     }
 
-    public void ReceiveEffectResult(uint globalSequence, byte targetIndex, uint health)
+    public void ReceiveEffectResult(uint globalSequence, byte targetIndex, uint health, uint effectTargetEntityId = 0, byte? clearedStatusSlot = null,
+        StatusSlot? fullStatus = null)
     {
         var obj = Ptr;
         if (obj == null) return;
         var entityId = ((GameObject*)obj)->EntityId;
+        if (clearedStatusSlot is { } slot)
+        {
+            var chara = (Character*)obj;
+            var full = new EffectResultFullPacket
+            {
+                Count = 1,
+                GlobalSequence = globalSequence,
+                EntityId = effectTargetEntityId == 0 ? entityId : effectTargetEntityId,
+                CurrentHP = health,
+                MaxHP = chara->MaxHealth,
+                CurrentMP = (ushort)chara->Mana,
+                TargetIndex = targetIndex,
+                ClassJob = chara->ClassJob,
+                DamageShield = chara->ShieldValue,
+                EntryCount = 1,
+            };
+            var entry = (EffectResultStatusEntry*)((byte*)&full + EffectResultFullPacket.EntriesOffset);
+            entry->Slot = slot;
+            if (fullStatus is { } status)
+            {
+                entry->StatusId = status.StatusId;
+                entry->Param = status.Param;
+                entry->Duration = status.RemainingTime;
+                entry->SourceEntityId = status.SourceEntityId;
+            }
+            PacketDispatcherPointers.HandleEffectResultFullPacket(entityId, &full, 0);
+            return;
+        }
         var packet = new EffectResultBasicPacket
         {
             Count = 1,
             GlobalSequence = globalSequence,
-            EntityId = entityId,
+            EntityId = effectTargetEntityId == 0 ? entityId : effectTargetEntityId,
             CurrentHP = health,
             TargetIndex = targetIndex,
         };

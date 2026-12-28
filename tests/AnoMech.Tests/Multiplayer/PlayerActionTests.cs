@@ -106,7 +106,68 @@ public class PlayerActionTests
         Assert.That(problems, Is.Empty);
     }
 
-    private const uint AttackActionId = 7, ShotActionId = 8;
+    // An auto-attack swing between a cast's start and its end is a press of its own: the cast
+    // still ends, once, on the seat, and the swing shows as well.
+    [Test]
+    public void ACastEndsOnTheSeatThroughAnAutoAttackDuringItsBar()
+    {
+        var cast = DataminingGameData.PlayerActionIds().First(id => id != AttackActionId && id != ShotActionId);
+        void Act(TestClient c, uint id, PlayerActionStep step, float castSeconds = 0f)
+            => c.Fake.UserActions.Act(new PlayerAction(step, ActionType.Action, id, 0, castSeconds));
+        var inputs = new List<(double At, int Client, Action<TestClient> Input)>
+        {
+            (FirstPress, 1, c => Act(c, cast, PlayerActionStep.CastStarted, CastSeconds)),
+            (FirstPress + CastFor, 1, c => Act(c, AttackActionId, PlayerActionStep.Resolved)),
+            (FirstPress + 2 * CastFor, 1, c => Act(c, cast, PlayerActionStep.Resolved)),
+            // Outside a duty nothing checks a seat's action, a job's replacement included: Kaeshi: Setsugekka.
+            (FirstPress + 0.5, 0, c => Act(c, KaeshiSetsugekka, PlayerActionStep.Resolved)),
+            (FirstPress + 1, 2, c => Act(c, KaeshiSetsugekka, PlayerActionStep.Resolved)),
+        };
+        var scenario = ScenarioCatalog.Create().Scenarios.First(s => s.SupportsMultiplayer).GetType();
+        Assert.That(scenario.IsAssignableTo(typeof(IDutyScenario)), Is.False);
+        var run = MultiplayerRun.Play(scenario, 0, 1, Host, Peers, immortal: true, inputs: inputs,
+            configure: c => { if (c.Seat != Peers[0].Role) c.Fake.BattleCharas.Player.ClassJob = (byte)AnoMech.Core.UserActions.JobId.Samurai; });
+        Assert.That(run.Failure, Is.Null);
+        Assert.That(run.InputsLeft, Is.Zero, "presses the fight ended before");
+
+        var clients = run.Peers.Prepend(run.Host).ToList();
+        var presser = clients[1];
+        var expected = Expected(new Press(1, cast, Kind.CastCompleted, Aim.Nobody, FirstPress), presser.Seat, null);
+        foreach (var client in clients.Where(c => !ReferenceEquals(c, presser)))
+        {
+            var shown = Shown(client);
+            Assert.That(shown.GetValueOrDefault((presser.Seat.ToString(), cast)), Is.EqualTo(expected), $"{client.Name}'s view of the cast");
+            Assert.That(shown.GetValueOrDefault((presser.Seat.ToString(), AttackActionId)), Is.EqualTo(["ability at=" + presser.Seat]), $"{client.Name}'s view of the swing");
+        }
+        Assert.That(clients.SelectMany(c => c.Log.Warnings).Where(w => w.Contains("dropped") && w.Contains("action")), Is.Empty);
+        foreach (var client in clients)
+            Assert.That(Shown(client).Keys.Where(k => k.Action == KaeshiSetsugekka).Select(k => k.Item1),
+                Is.EquivalentTo(new[] { clients[0], clients[2] }.Where(c => c != client).Select(c => c.Seat.ToString())), $"{client.Name}'s view of the replacements");
+    }
+
+    // A seat the host holds stunned takes no action from its player; once the stun is off it does.
+    [Test]
+    public void AStunnedSeatsActionIsNotShownUntilTheStunIsOff()
+    {
+        const ushort stunStatus = 2;
+        var action = DataminingGameData.PlayerActionIds().First(id => id != AttackActionId && id != ShotActionId);
+        var inputs = new List<(double At, int Client, Action<TestClient> Input)>
+        {
+            (FirstPress, 0, c => { c.Game.World.Party.Get(Peers[0].Role)!.AddStatus(stunStatus, 0.4f); }),
+            (FirstPress + 0.1, 1, c => c.Fake.UserActions.Act(new PlayerAction(PlayerActionStep.Resolved, ActionType.Action, action, 0))),
+            (FirstPress + 0.8, 1, c => c.Fake.UserActions.Act(new PlayerAction(PlayerActionStep.Resolved, ActionType.Action, action, 0))),
+        };
+        var scenario = ScenarioCatalog.Create().Scenarios.First(s => s.SupportsMultiplayer).GetType();
+        var run = MultiplayerRun.Play(scenario, 0, 1, Host, Peers, immortal: true, inputs: inputs);
+        Assert.That(run.Failure, Is.Null);
+        Assert.That(run.InputsLeft, Is.Zero, "presses the fight ended before");
+
+        var shown = Shown(run.Host).GetValueOrDefault((Peers[0].Role.ToString(), action));
+        Assert.That(shown, Is.EqualTo([$"ability at={Peers[0].Role}"]));
+        Assert.That(run.Host.Log.Warnings.Count(w => w.Contains("NotActionable")), Is.EqualTo(1));
+    }
+
+    private const uint AttackActionId = 7, ShotActionId = 8, KaeshiSetsugekka = 16486;
 
     // What the player's game reports of a press (IUserActions.Acted): a cast's start, then its end.
     private static IEnumerable<(double At, int Client, Action<TestClient> Input)> Steps(Press p, Dictionary<Press, string> targets)

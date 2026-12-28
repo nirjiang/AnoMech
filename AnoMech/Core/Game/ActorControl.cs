@@ -12,7 +12,7 @@ namespace AnoMech.Core.Game;
 public sealed class ActorControl
 {
     private const uint WeaponCategory = 0x00;
-    private const uint SetModeCategory = 0x02;
+    internal const uint SetModeCategory = 0x02;
     private const uint CombatCategory = 0x04;
     private const uint DeathAnimationCategory = 0x0E;
     private const uint CancelCastCategory = 0x0F;
@@ -44,8 +44,9 @@ public sealed class ActorControl
     private const uint ActionTimelineCategory = 0x197;
     private const uint SetOwnerCategory = 0x1A1;
     private const uint FadeOutCategory = 0x25F;
-    private const uint ReviveCategory = 0x5F9;
+    internal const uint ReviveCategory = 0x5F9;
     private const uint TransformCategory = 0x5FB;
+    private const uint DamageOverTimeCategory = 0x605;
 
     // ActorControlTarget.
     private const uint SetTargetCategory = 0x32;
@@ -55,7 +56,7 @@ public sealed class ActorControl
     private const uint AutoAttackCategory = 0x01;
     private const uint GroundVfxCategory = 0xB7;
     private const uint PushCategory = 0xE1;
-    private const uint LimitBreakGaugeCategory = 0x1F9;
+    internal const uint LimitBreakGaugeCategory = 0x1F9;
 
     private const uint NoTarget = 0xE0000000;
 
@@ -127,6 +128,16 @@ public sealed class ActorControl
     public void LoseEffect(ushort statusId, ushort param, GameObjectId source)
         => Send(LoseEffectCategory, statusId, param, source == default ? NoTarget : source.ObjectId);
 
+    // Damage flytext on the target: p1 status (0 for ordinary direct DoTs), p2 damage, p3 the source we present.
+    // p4 is 5 on every ground DoT tick and 0xFFFFFFFF on a direct one in the 7.58 replays.
+    public void DamageOverTime(ushort statusId, uint amount, GameObjectId source, uint arg4)
+        => Send(DamageOverTimeCategory, statusId, amount, source.ObjectId, arg4);
+
+    // A regen tick: p2 the heal, p3 whoever applied it. p1 is 0 on every ticking regen in the 7.58
+    // replays; only triggered and ground heals (Kardia, Asylum, Sacred Soil, ...) name their status there.
+    internal void HealOverTime(uint amount, GameObjectId source)
+        => Send(0x604, 0, amount, source.ObjectId, 0);
+
     // Retail's revive on a wipe reset, all on one tick. 0x3C is seen only there; what it does
     // on its own is UNVERIFIED.
     public void Revive()
@@ -134,6 +145,13 @@ public sealed class ActorControl
         SetMode(CharacterModes.Normal);
         Send(WipeResetCategory);
         Send(ReviveCategory);
+    }
+
+    // The supplied 7.58 Pulse of Life recording raises KO'd seats with p1 = 77.
+    internal void Raise()
+    {
+        SetMode(CharacterModes.Normal);
+        Send(ReviveCategory, 77);
     }
 
     // Retail sends it only for deaths no action dealt (death wall, falling off), never for
@@ -177,9 +195,9 @@ public sealed class ActorControl
 
     public void ClearTether() => Send(ClearTetherCategory);
 
-    public void HeadMarker(uint lockonId)
+    public void HeadMarker(uint lockonId, uint? targetEntityId = null)
     {
-        if (proxy() is { } chara) chara.ActorControl(HeadMarkerCategory, lockonId, chara.EntityId);
+        if (proxy() is { } chara) chara.ActorControl(HeadMarkerCategory, lockonId, targetEntityId ?? chara.EntityId);
     }
 
     public void SetModelState(byte value) => Send(ModelStateCategory, value);
@@ -202,7 +220,7 @@ public sealed class ActorControl
         => Send(LimitBreakResolveCategory, actionId, isUser ? 0u : 1u, group);
 
     // ActorControlSelf. p4 is the gain's reason; 0 = passive tick or resync.
-    public void SetLimitBreakGauge(uint bars, uint units, uint unitsPerBar) => Send(LimitBreakGaugeCategory, bars, units, unitsPerBar);
+    public void SetLimitBreakGauge(uint bars, uint units, uint unitsPerBar, uint reason = 0) => Send(LimitBreakGaugeCategory, bars, units, unitsPerBar, reason);
 
     public void SetTargetable(bool targetable) => Send(TargetableCategory, targetable ? 1u : 0u);
 

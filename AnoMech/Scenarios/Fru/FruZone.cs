@@ -10,6 +10,8 @@ namespace AnoMech.Scenarios.Fru;
 public sealed class FruZone : IZone
 {
     public static readonly FruZone Instance = new();
+    // UNVERIFIED: P1's music was never captured, so it sets none.
+    public static readonly Phase P1 = new(Instance, "P1", WeatherId.P1, 0);
     public static readonly Phase P2 = new(Instance, "P2", WeatherId.Usurper, BgmId.Usurper,
         arenaMapEffectOverrides: new Dictionary<byte, ushort> { [MapEffect.P2Platform] = 0x1 });
     public static readonly Phase P25 = new(Instance, "P2.5", WeatherId.Usurper, BgmId.Usurper,
@@ -20,6 +22,8 @@ public sealed class FruZone : IZone
             [MapEffect.OracleStage] = 0x1,
             [MapEffect.OracleFloor] = 0x1,
         });
+    internal static readonly Phase P4Opening = new(Instance, "P4", WeatherId.Oracle, BgmId.OracleAndUsurper,
+        arenaMapEffectOverrides: P3.ArenaMapEffectOverrides);
     public static readonly Phase P4 = new(Instance, "P4", WeatherId.Oracle, BgmId.OracleAndUsurper,
         arenaMapEffectOverrides: new Dictionary<byte, ushort>
         {
@@ -35,7 +39,8 @@ public sealed class FruZone : IZone
     public Vector3 Origin => new(100f, 0f, 100f);
 
     public IReadOnlyList<WaymarkLayout> WaymarkPresets { get; } =
-        [new WaymarkLayout("Inner Circle", InnerCircleWaymarks), FruJpWaymarks.Layout, Core.Game.WaymarkPresets.Zenith];
+        [new WaymarkLayout("Inner Circle", InnerCircleWaymarks), FruJpWaymarks.Layout, Core.Game.WaymarkPresets.Zenith,
+            new WaymarkLayout("JP · Lily Doll (1 NE / 2 SE / 3 SW / 4 NW)", JpWaymarks)];
 
     public DutyInitData DutyInitData => FruReplayData.DutyInitData;
 
