@@ -18,4 +18,6 @@ public sealed class FruP4DarklitDragonsongJpStateOverrides
     public int? TetherWaterIndex { get; set; }
     public int? FreeWaterIndex { get; set; }
     public PartyRole? SpiritTakerTarget { get; set; }
+    // The tank seat that baits both Somber Dance hits; null leaves it to the strat.
+    public PartyRole? SomberDanceTank { get; set; }
 }

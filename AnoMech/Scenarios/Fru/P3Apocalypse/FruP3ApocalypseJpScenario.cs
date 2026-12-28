@@ -36,6 +36,9 @@ public sealed class FruP3ApocalypseJpScenario : IScenario, IScenarioRegionVarian
     private readonly SimEventObject?[] spokeLights = new SimEventObject?[8];
     private Vector3 danceLanding;
 
+    // The Oracle an earlier mechanic of the same fight already has on the field; this run spawns none.
+    internal SimEnemy? ExistingOracle { get; set; }
+
     private const uint LightBeatState = 4;
     // Bit n plays the light SGB's timeline n: shine_front_a1, front_a2, off, front_a3, right_a1,
     // right_a2, rleft_a1, rleft_a2. A spoke light curls toward its own right or left.
@@ -102,7 +105,7 @@ public sealed class FruP3ApocalypseJpScenario : IScenario, IScenarioRegionVarian
 
     private void SpawnActors()
     {
-        oracle = world.SpawnEnemy(new EnemySpawnConfig(
+        oracle = ExistingOracle is { IsActive: true } existing ? existing : world.SpawnEnemy(new EnemySpawnConfig(
             BNpcBaseId: BNpcBaseId.OracleP3,
             NameId: BNpcNameId.Oracle,
             Level: Level,

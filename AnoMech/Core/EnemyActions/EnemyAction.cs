@@ -21,6 +21,10 @@ public sealed record EnemyAction(uint ActionId)
     // The BNpcName row a pooled helper casting it is shown under, where retail names it after
     // someone other than the actor it acts for (TOP Spotlight).
     public uint? ShownAs { get; init; }
+
+    // Only for one cast that opts in: checked as its ActionEffect is due, snapshot or not, true drops
+    // the ActionEffect and every effect its resolve scheduled.
+    public Func<bool>? DropUnreleasedIf { get; init; }
 }
 
 // Cast bar and animation settings the Action sheet lacks, plus overrides of the ones it has.
@@ -49,6 +53,9 @@ public sealed record CastSpec
     // For an action retail delivers to its own caster so the animation plays: it lists the caster
     // with only an ActionMarker, no damage or status.
     public bool IncludeCasterInEffectTargets { get; init; }
+
+    // The packet names the caster while the action still aims at its selected target.
+    public bool AnimateOnCaster { get; init; }
 }
 
 // The sheet's area is enough for most actions; customize it here when it isn't.
@@ -86,4 +93,7 @@ public sealed record TimingSpec
     // Also starts knockbacks that have no delay of their own.
     // The default is a placeholder; measure each action's from a replay.
     public float DamageDelay { get; init; } = 1f;
+    // From the ActionEffect, by target index: when the Full EffectResult confirms a status gain added with
+    // confirmByFull. A target past the list gets none.
+    public IReadOnlyList<float>? StatusConfirmDelays { get; init; }
 }

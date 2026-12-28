@@ -5,6 +5,7 @@ namespace AnoMech.Scenarios;
 public interface IDutyScenario : IScenario
 {
     bool VictoryReached { get; }
+    bool IsCheckpointPractice => false;
 
     // At a stable point of the frame, with the queue already empty. The session reports the result next.
     void OnVictory();

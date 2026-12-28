@@ -22,7 +22,7 @@ namespace AnoMech.Core.Native.Implementations;
 // ActionManagerEx.cs (which credit awgil's vnavmesh + bossmod).
 public sealed unsafe class LocalPlayerInputHooks : ILocalPlayerInput
 {
-    public event Action<ActionType, uint, ulong>? ActionExecuted;
+    public event Action<ActionType, uint, ulong, Vector3?>? ActionExecuted;
 
     // --- Player activity signals (read by SimPlayer to drive Party.Player.IsMoving/IsActing) ---
     // The engine's own per-frame movement sample (the signal bossmod reads): input intent, not a
@@ -277,7 +277,7 @@ public sealed unsafe class LocalPlayerInputHooks : ILocalPlayerInput
         if (result)
         {
             actionUsedSincePoll = true;
-            ActionExecuted?.Invoke(actionType, ran, targetId);
+            ActionExecuted?.Invoke(actionType, ran, targetId, null);
         }
         return result;
     }
@@ -285,11 +285,12 @@ public sealed unsafe class LocalPlayerInputHooks : ILocalPlayerInput
     private bool UseActionLocationDetour(ActionManager* self, ActionType actionType, uint actionId, ulong targetId, Vector3* location, uint extraParam, byte a7)
     {
         var ran = actionType == ActionType.Action ? self->GetAdjustedActionId(actionId) : actionId;
+        Vector3? groundTarget = location == null ? null : *location;
         var result = useActionLocationHook.Original(self, actionType, actionId, targetId, location, extraParam, a7);
         if (result)
         {
             actionUsedSincePoll = true;
-            ActionExecuted?.Invoke(actionType, ran, targetId);
+            ActionExecuted?.Invoke(actionType, ran, targetId, groundTarget);
         }
         return result;
     }

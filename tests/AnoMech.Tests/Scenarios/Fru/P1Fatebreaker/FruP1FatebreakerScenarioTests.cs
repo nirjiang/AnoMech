@@ -233,6 +233,7 @@ public class FruP1FatebreakerScenarioTests
     public void ADeadPairTargetIsStoodInForSoNoPairDisappears()
     {
         using var duty = FruP1Run.Start(Forced, longFight: true);
+        duty.Combat.AllowBotRaises = false;
         var dead = duty.Member(PartyRole.MeleeDpsA);
         dead.Die(SimCharacterDeathExtensions.Environment, "test");
         duty.Game.GodMode = true;

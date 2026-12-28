@@ -1,19 +1,23 @@
 using AnoMech.Scenarios;
 using AnoMech.Core.Game;
 using AnoMech.Core.Game.Party;
+using AnoMech.Core.Native.Interfaces;
 using AnoMech.Core.UserActions;
 using AnoMech.Scenarios.Fru.P2DiamondDust;
 using AnoMech.Scenarios.Fru.P2LightRampant;
+using AnoMech.Scenarios.Fru.P3Apocalypse;
+using AnoMech.Scenarios.Fru.P3UltimateRelativity;
 using AnoMech.Scenarios.Fru.P4CrystallizeTime;
 using AnoMech.Scenarios.Fru.P5ParadiseRegained;
 using System.Numerics;
+using static AnoMech.Scenarios.Fru.FruConstants;
 
 namespace AnoMech.Tests;
 
 public class FruJpScenarioTests
 {
     private static IEnumerable<TestCaseData> Strategies()
-        => from scenario in ScenarioCatalog.Create().Scenarios
+        => from scenario in ScenarioRun.WithHiddenPractices(ScenarioCatalog.Create())
            where scenario.Phase.Zone is global::AnoMech.Scenarios.Fru.FruZone
            from entry in scenario.AiStrats.Select((ai, index) => (ai, index))
            where entry.ai.Group == "JP"
@@ -28,6 +32,96 @@ public class FruJpScenarioTests
             var run = ScenarioRun.Execute(scenario, strat, seed, new ScenarioRunOptions { PlayerRole = (PartyRole)(seed % 8) });
             Assert.That(run.Passed, Is.True, run.ToString);
         }
+    }
+
+    // The September 30 reference diagrams use the same B/D start and clockwise rotation.
+    // Apocalypse reference places D1 northeast and D2 north; safe-spot reference mirrors both.
+    [TestCase(0, 1)]
+    [TestCase(1, -1)]
+    public void ApocalypseReferenceChangesTheD1AndD2SpreadsOnTheSameRoll(int strategy, int side)
+    {
+        (Vector3 D1, Vector3 D2)? positions = null;
+        var run = ScenarioRun.Execute(typeof(FruP3ApocalypseJpScenario), strategy, 11, new ScenarioRunOptions
+        {
+            PlayerRole = PartyRole.MeleeDpsA,
+            Overrides = options =>
+            {
+                var roll = (FruP3ApocalypseStateOverrides)options;
+                roll.Rotation = 2;
+                roll.Clockwise = true;
+                roll.SpiritTakerTarget = PartyRole.MainTank;
+                roll.WaterDurations = [0, 1, 2, 3, 0, 1, 2, 3];
+            },
+            Probe = p =>
+            {
+                if (p.Crossed(35f))
+                    positions = (p.Member(PartyRole.MeleeDpsA)!.Position, p.Member(PartyRole.MeleeDpsB)!.Position);
+            },
+        });
+        Assert.That(run.Passed, Is.True, run.ToString);
+        Assert.That(positions.HasValue, Is.True);
+        var (d1, d2) = positions!.Value;
+        Assert.Multiple(() =>
+        {
+            Assert.That(d1.X * side, Is.GreaterThan(5f));
+            Assert.That(d1.Z * side, Is.LessThan(-5f));
+            Assert.That(MathF.Abs(d2.X), Is.LessThan(0.5f));
+            Assert.That(d2.Z * side, Is.LessThan(-9f));
+        });
+    }
+
+    // The published November 30 amendment calls out support ice + 10s Holy and DPS ice + 30s Holy.
+    [TestCase(false, PartyRole.MainTank, 0)]
+    [TestCase(true, PartyRole.CasterDps, 2)]
+    public void RelativityIceHolderSurvivesItsOwnEarlyOrLateHoly(bool dpsIce, PartyRole ice, int holyWave)
+    {
+        var darkness = new[] { PartyRole.RegenHealer, PartyRole.ShieldHealer, PartyRole.MeleeDpsA };
+        darkness[holyWave] = ice;
+        var confirmedCombo = false;
+        SimTimeline? timeline = null;
+        var run = ScenarioRun.Execute(typeof(FruP3UltimateRelativityJpScenario), 0, 11, new ScenarioRunOptions
+        {
+            PlayerRole = ice,
+            Overrides = options =>
+            {
+                var roll = (FruP3UltimateRelativityStateOverrides)options;
+                roll.DpsIce = dpsIce;
+                roll.North = 0;
+                roll.ClockwiseMask = 0;
+                roll.Darkness = darkness;
+                roll.ShellCrusherTarget = PartyRole.OffTank;
+                roll.Debuffs = new Dictionary<PartyRole, RelativityDebuff>
+                {
+                    [PartyRole.MainTank] = RelativityDebuff.ShortSupport,
+                    [PartyRole.OffTank] = RelativityDebuff.MediumSupport,
+                    [PartyRole.RegenHealer] = RelativityDebuff.LongSupport,
+                    [PartyRole.ShieldHealer] = RelativityDebuff.LongSupport,
+                    [PartyRole.MeleeDpsA] = RelativityDebuff.ShortDps,
+                    [PartyRole.MeleeDpsB] = RelativityDebuff.ShortDps,
+                    [PartyRole.PhysRangedDps] = RelativityDebuff.MediumDps,
+                    [PartyRole.CasterDps] = RelativityDebuff.LongDps,
+                };
+            },
+            Probe = p =>
+            {
+                timeline ??= ((FakeBattleCharas)Natives.BattleCharas).Timeline;
+                if (!p.Crossed(FruP3UltimateRelativityState.AssignAt + 0.5f)) return;
+                var player = p.Member(ice)!;
+                confirmedCombo = player.HasStatus(StatusId.DarkBlizzardWaiting) && player.HasStatus(StatusId.UnholyDarknessWaiting);
+            },
+        });
+
+        Assert.That(confirmedCombo, Is.True);
+        Assert.That(run.Passed, Is.True, run.ToString);
+        var abilities = timeline!.Rows.Where(row => row["kind"] == "ability").ToList();
+        var holy = abilities.Where(row => row["id"] == ActionId.UnholyDarkness.ToString()).ToList();
+        var frost = abilities.Single(row => row["id"] == ActionId.DarkBlizzard.ToString());
+        Assert.Multiple(() =>
+        {
+            Assert.That(holy, Has.Count.EqualTo(3));
+            Assert.That(holy[holyWave]["target_name"], Is.EqualTo("Player"));
+            Assert.That(frost["target_name"], Is.EqualTo("Player"));
+        });
     }
 
     [Test]

@@ -28,6 +28,10 @@ public static class EnemyActionEffects
     public static IEnemyActionEffect Damage(VulnSpec vulns, Severity? severity = null, Distribution? split = null, DamageKind? kindOverride = null)
         => new DamageEffect(vulns, severity ?? Severity.Normal, split ?? Distribution.Each, kindOverride);
 
+    // Leaves everyone hit at `hp`, whatever shield or mitigation they hold. Only on a run with a
+    // combat ledger.
+    public static IEnemyActionEffect SetHp(uint hp) => new SetHpEffect(hp);
+
     public static VulnSpec VulnerableTo(ushort statusId, float? requiredMitigation = null, int minStacks = 1)
         => VulnSpec.None.VulnerableTo(statusId, requiredMitigation, minStacks);
 
@@ -57,6 +61,12 @@ public static class EnemyActionEffects
     // `knockbackDelay` is from resolve and used only for bots and NPCs; null = TimingSpec.DamageDelay.
     public static IEnemyActionEffect Knockback(uint knockbackId, float? knockbackDelay = null)
         => new KnockbackEffect((_, _) => Natives.Data.Knockback(knockbackId) is { } kb ? (kb.Distance, kb.Speed) : null, knockbackDelay, knockbackId);
+
+    // In toward the caster, by an Attract sheet row. Survivors only.
+    public static IEnemyActionEffect Attract(uint attractId) => new AttractEffect(attractId);
+
+    // Each living hit listed with the marker alone, as FRU's 40327 sends it. Survivors only.
+    public static IEnemyActionEffect Mark() => new MarkEffect();
 
     // A scripted push away from the caster, which no Knockback row describes. Survivors only.
     // `pushDelay` as Knockback's.
@@ -164,6 +174,16 @@ internal sealed class DamageEffect(VulnSpec vulns, Severity severity, Distributi
         => cause.Length == 0 ? reason : reason is null ? cause : $"{reason}; {cause}";
 }
 
+internal sealed class SetHpEffect(uint hp) : IEnemyActionEffect
+{
+    public void Apply(EnemyActionContext ctx, IReadOnlyList<SimCharacter> hits)
+    {
+        foreach (var target in hits)
+            if (ctx.Combat is not null && target.IsAlive())
+                ctx.SetHp(target, hp);
+    }
+}
+
 internal sealed class ApplyStatusEffect(ushort statusId, float duration, bool delayToEffectResult, byte entryParam) : IEnemyActionEffect
 {
     public void Apply(EnemyActionContext ctx, IReadOnlyList<SimCharacter> hits)
@@ -232,6 +252,27 @@ internal sealed class GazeEffect(bool lookAway) : IEnemyActionEffect
             else
                 ctx.Dodge(target);
         }
+    }
+}
+
+internal sealed class MarkEffect : IEnemyActionEffect
+{
+    public void Apply(EnemyActionContext ctx, IReadOnlyList<SimCharacter> hits)
+    {
+        foreach (var target in hits)
+            if (!ctx.IsKilled(target) && target.IsAlive())
+                ctx.Mark(target);
+    }
+}
+
+internal sealed class AttractEffect(uint attractId) : IEnemyActionEffect
+{
+    public void Apply(EnemyActionContext ctx, IReadOnlyList<SimCharacter> hits)
+    {
+        if (Natives.Data.Attract(attractId) is not { } row) return;
+        foreach (var target in hits)
+            if (!ctx.IsKilled(target) && target.IsAlive())
+                ctx.Attract(target, row);
     }
 }
 

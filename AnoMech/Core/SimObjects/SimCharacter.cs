@@ -75,8 +75,9 @@ public abstract class SimCharacter : ISimObject, IPositioned
 
     private void EndStatuses(StatusLossReason? reason)
     {
-        foreach (var status in statusList) status.End(reason);
-        statusList.Clear();
+        foreach (var status in statusList)
+            if (reason != StatusLossReason.Died || !status.KeptOnDeath) status.End(reason);
+        statusList.RemoveAll(status => !status.IsActive);
     }
 
     // -------------------------
@@ -144,6 +145,12 @@ public abstract class SimCharacter : ISimObject, IPositioned
         if (Natives.Data.Knockback(knockbackRow) is { } row) Force(new ForcedMove.Knockback(source, row));
     }
 
+    // Replay (FRU 40232): ActionEffect entry 0x20 on the target, value = Attract row; the others see
+    // the drawn player's ActorMoves with flag 0x08.
+    // Sim: player - nothing (the client draws itself in from the entry); bot - ActorMove slide with
+    // flag 0x08.
+    public void AttractTo(Vector3 destination, float durationSeconds) => Force(new ForcedMove.Attract(destination, durationSeconds));
+
     // Replay: ActorControlSelf 0xE1 to the pushed player with no Knockback entry in the
     // ActionEffect; p1 heading, p2 distance x10000, p3 duration x10000. Away from a caster through
     // an EnemyAction's Push(distance, speed) effect (UMAD Vacuum Wave).
@@ -188,6 +195,8 @@ public abstract class SimCharacter : ISimObject, IPositioned
 
 
     public void AttachLockonVfx(uint lockonId) => ActorControl.HeadMarker(lockonId);
+
+    public void MarkWithLockonVfx(uint lockonId, SimCharacter target) => ActorControl.HeadMarker(lockonId, target.GameObjectId.ObjectId);
 
     // FIXME: minor, keep track of tethers and slots attached to character
     public bool HasTetherInSlot0(ushort tetherId)
@@ -243,9 +252,9 @@ public abstract class SimCharacter : ISimObject, IPositioned
     // For logging: the party role when available, else the type name.
     private string DiagnosticName => (this as ISimPartyMember)?.Role.ToString() ?? GetType().Name;
 
-    public SimStatus AddStatusParam(ushort statusId, int param, float duration = 0f)
+    public SimStatus AddStatusParam(ushort statusId, int param, float duration = 0f, GameObjectId sourceObject = default)
     {
-        var added = SpawnStatus(statusId, duration, (ushort)param, default, broadcastAddEvent: true, hidden: false);
+        var added = SpawnStatus(statusId, duration, (ushort)param, sourceObject, broadcastAddEvent: true, hidden: false);
         RaiseStatusAdded(added, 0, appliedBy: null);
         return added;
     }
@@ -378,6 +387,9 @@ public abstract class SimCharacter : ISimObject, IPositioned
 
     public bool Dead { get; private set; }
 
+    // Times the character went down, so a record taken alive can tell a death since, raised or not.
+    internal int Deaths { get; private set; }
+
     // Retail's death, all on one tick: 0x50 first for a death no action dealt (wall, falling off).
     protected bool GoDown(bool byEnvironment)
     {
@@ -392,6 +404,7 @@ public abstract class SimCharacter : ISimObject, IPositioned
     {
         if (Dead) return false;
         Dead = true;
+        Deaths++;
         StopMoving();
         if (Proxy is { Exists: true } chara && chara.GetTetherId(0) != 0) ActorControl.ClearTether();
         return true;
@@ -408,10 +421,12 @@ public abstract class SimCharacter : ISimObject, IPositioned
     protected void Revive()
     {
         if (!Dead) return;
-        Dead = false;
+        MarkAlive();
         ActorControl.Revive();
         if (Proxy is { } chara) SendStatusList(chara.MaxHealth, chara.MaxMana);
     }
+
+    internal void MarkAlive() => Dead = false;
 
     // A party member outlives the run: back on its feet at full HP, with nothing the run put on it.
     internal virtual void ClearRunState()

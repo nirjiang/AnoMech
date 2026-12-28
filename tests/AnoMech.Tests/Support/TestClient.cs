@@ -5,6 +5,7 @@ using AnoMech.Core.Game.Party;
 using AnoMech.Core.Native.Interfaces;
 using AnoMech.Core.SimObjects;
 using AnoMech.Multiplayer;
+using AnoMech.Scenarios;
 using Dalamud.Plugin.Services;
 
 namespace AnoMech.Tests;
@@ -37,7 +38,7 @@ internal sealed class TestClient
     public MultiplayerManager Multiplayer { get; }
     public TraceLog Log { get; }
 
-    public TestClient(string name, PartyRole seat, int seed, TestRelay relay, bool isHost, int slotOffset, (int Min, int Max) spawnFrames)
+    public TestClient(string name, PartyRole seat, int seed, TestRelay relay, bool isHost, int slotOffset, (int Min, int Max) spawnFrames, ScenarioCatalog? catalog = null)
     {
         Name = name;
         Seat = seat;
@@ -53,7 +54,7 @@ internal sealed class TestClient
         Log = TraceLog.Create(() => game?.Events.Elapsed ?? 0f);
         Fake.Activate();
         InstallServices();
-        Game = game = new Game();
+        Game = game = new Game(catalog ?? ScenarioCatalog.Create());
         Multiplayer = new MultiplayerManager { RelayFactory = relay.Connect, DisplayName = name, Time = relay.Time, NextSeed = () => seed };
         Multiplayer.ActorReplayed += (local, host) => Remember(local, $"actor 0x{host:X}", relay.Now);
         Multiplayer.StreamSent += message => StreamSent.Add((relay.Now, message, JsonSerializer.Serialize(message)));

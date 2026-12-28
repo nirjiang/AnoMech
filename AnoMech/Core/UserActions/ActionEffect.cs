@@ -53,6 +53,10 @@ internal sealed unsafe class SetGaugeEffect(ResourceGauge gauge, int value) : IA
 // (Requiescat, Sacred Sight); we don't decrement per-consume yet, it just expires.
 internal sealed class StatusEffect(ushort statusId, float duration, int stacks = 0) : IActionEffect
 {
+    public ushort StatusId => statusId;
+    public float Duration => duration;
+    public int Stacks => stacks;
+
     public void Apply(ActionContext ctx)
     {
         ctx.Caster.RemoveStatus(statusId);

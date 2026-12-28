@@ -37,7 +37,9 @@ public class DutyActionsTests
     public void ShieldActionsApplyGalvanizeOnTheSheet()
     {
         FakeGame.Install();
-        foreach (var action in DutyActions.All.Where(a => a.ShieldAmount > 0))
+        var shields = DutyActions.All.Where(a => a.ShieldStatusId != 0 && a.Job == JobId.Scholar).ToList();
+        Assert.That(shields, Has.Count.EqualTo(3));
+        foreach (var action in shields)
             Assert.That(Natives.Data.StatusName(action.ShieldStatusId), Is.EqualTo("Galvanize"));
     }
 
@@ -71,5 +73,25 @@ public class DutyActionsTests
             Assert.That(DutyActions.Find(JobId.Samurai, DutyActions.TrueThrust), Is.Null);
             Assert.That(DutyActions.Find(JobId.Monk, DutyActions.TrueThrust), Is.Null);
         });
+    }
+
+    [Test]
+    public void AnAdjustedDamageActionBelongsToItsJob()
+    {
+        FakeGame.Install();
+        const uint umbralImpulse = 36994;
+        Assert.That(DutyActions.PlayerDamage(JobId.Summoner, umbralImpulse)?.Id, Is.EqualTo(umbralImpulse));
+        Assert.That(DutyActions.PlayerDamage(JobId.BlackMage, umbralImpulse), Is.Null);
+    }
+
+    [TestCase(JobId.BlackMage, 7560u)] // Addle
+    [TestCase(JobId.Machinist, 2887u)] // Dismantle
+    [TestCase(JobId.Samurai, 7533u)] // Provoke
+    [TestCase(JobId.BlueMage, 11406u)] // White Wind
+    [TestCase(JobId.Scholar, 16540u)] // Biolysis
+    public void NonDamagingActionsAndPureDotsHaveNoDirectDamage(JobId job, uint actionId)
+    {
+        FakeGame.Install();
+        Assert.That(DutyActions.PlayerDamage(job, actionId), Is.Null);
     }
 }

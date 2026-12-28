@@ -1,6 +1,7 @@
 using System;
 using System.Threading.Tasks;
 using AnoMech.Core;
+using AnoMech.Core.Game;
 
 namespace AnoMech.Multiplayer;
 
@@ -15,7 +16,10 @@ public sealed partial class MultiplayerManager
     internal event Action<Guid, MpMessage>? StreamTaken;
 
     private void OpenStream(bool host)
-        => stream = new SessionStream(MyPeerId, host, Random.Shared.NextInt64(1, long.MaxValue), () => NowMs);
+    {
+        Plugin.Game.LastRun?.PracticeIssues.Clear();
+        stream = new SessionStream(MyPeerId, host, Random.Shared.NextInt64(1, long.MaxValue), () => NowMs);
+    }
 
     // Numbered and kept until the other end has it, so one sent while the link is down goes out
     // once it's back.
@@ -60,12 +64,24 @@ public sealed partial class MultiplayerManager
         return new HelloMessage(MyPeerId, DisplayName, PluginBuildInfo.Version, PluginBuildInfo.Checksum, classJob, epoch, sent, received, debugBotControlled);
     }
 
+    // The run this client left over a lost host stream, and its session once it had started: the
+    // host's result for that run still lands on it, and its End only brings the reason. The next
+    // run's Enter clears it.
+    private (long RunId, ScenarioSession? Run)? leftRunOnHostStreamLoss;
+
     // Behind the host's stream for good: what this client shows of the run can't be trusted any
-    // more, so it leaves the run and waits for the next.
+    // more, so it leaves the run, has the host end it for everyone, and waits for the next.
     private void OnHostStreamLost(Guid host, long next)
     {
-        stream?.Lost(host, next);
+        if (stream?.Lost(host, next) != true) return;
         DiagnosticLog.Warn($"[Multiplayer] The host no longer has the messages this client missed -- going on from #{next}.");
-        if (running) OnEndReceived(new EndMessage(ReturnedToInn: true, "Lost the host's messages after a connection drop."));
+        if (!running) return;
+        const string reason = "Lost the host's messages after a connection drop.";
+        var runId = peerRunId;
+        var run = peerRunStarted ? Plugin.Game.LastRun : null;
+        OnEndReceived(new EndMessage(ReturnedToInn: true, reason));
+        leftRunOnHostStreamLoss = (runId, run);
+        // The host takes it only for the run it is still on, from a seated player.
+        _ = Send(new StartAbortMessage(MyPeerId, reason, runId));
     }
 }

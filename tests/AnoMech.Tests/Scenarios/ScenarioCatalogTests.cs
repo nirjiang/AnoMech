@@ -6,7 +6,7 @@ namespace AnoMech.Tests;
 public class ScenarioCatalogTests
 {
     private static IEnumerable<TestCaseData> ScenarioStrats()
-        => from scenario in ScenarioCatalog.Create().Scenarios
+        => from scenario in ScenarioRun.WithHiddenPractices(ScenarioCatalog.Create())
            from strat in scenario.AiStrats.Select((ai, index) => (ai, index))
            select new TestCaseData(scenario.GetType(), strat.index)
                .SetName($"{scenario.FullName()} [{strat.ai.Name}]");

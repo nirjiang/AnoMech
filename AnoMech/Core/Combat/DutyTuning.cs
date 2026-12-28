@@ -24,6 +24,7 @@ internal sealed record DutyTuning
     public uint HitAmount(uint actionId, Severity severity)
     {
         if (severity.Kind == SeverityKind.Harmless) return 0;
+        if (severity.HitAmount is { } hitAmount) return hitAmount;
         if (HitOverrides.TryGetValue(actionId, out var amount)) return amount;
         return severity.Kind == SeverityKind.TankBuster ? TankBusterHit : NormalHit;
     }

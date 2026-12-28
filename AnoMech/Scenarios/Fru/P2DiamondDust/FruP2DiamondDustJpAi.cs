@@ -27,11 +27,14 @@ public sealed class FruP2DiamondDustJpAi : IScenarioAi<FruP2DiamondDustState>
     private FruP2DiamondDustState state = null!;
     private SimWorld world = null!;
     private readonly List<(int Wave, Vector3 Position)> puddles = [];
+    // When this run's own timeline began, for a run started partway through a longer fight.
+    private float startedAt;
 
     public void Run(FruP2DiamondDustState stateParam, SimWorld worldParam)
     {
         state = stateParam;
         world = worldParam;
+        startedAt = world.Events.Elapsed;
         puddles.Clear();
         var ai = new AiManager(world);
         ai.Move(7.1f, () => ByRole(role => Point(Clocks[(int)role], 4.5f)), jitter: 0f);
@@ -191,7 +194,7 @@ public sealed class FruP2DiamondDustJpAi : IScenarioAi<FruP2DiamondDustState>
     private void SlideBots(bool behind)
     {
         foreach (var bot in Bots())
-            if (BehindMirror(bot.Position) != behind && SlideDestination(bot.Position, behind, world.Events.Elapsed) is { } destination)
+            if (BehindMirror(bot.Position) != behind && SlideDestination(bot.Position, behind, world.Events.Elapsed - startedAt) is { } destination)
                 bot.IceSlideTo(destination, SlideSeconds);
     }
 
@@ -200,7 +203,7 @@ public sealed class FruP2DiamondDustJpAi : IScenarioAi<FruP2DiamondDustState>
         var backSlideAt = state.Stillness ? FirstSlideAt : SecondSlideAt;
         foreach (var bot in Bots())
             if (!BehindMirror(bot.Position) && SlideDestination(bot.Position, true, backSlideAt) == null
-                && SlideDestination(bot.Position, false, world.Events.Elapsed, backSlideAt) is { } destination)
+                && SlideDestination(bot.Position, false, world.Events.Elapsed - startedAt, backSlideAt) is { } destination)
                 bot.IceSlideTo(destination, SlideSeconds);
     }
 

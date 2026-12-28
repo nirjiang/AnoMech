@@ -5,6 +5,7 @@ using AnoMech.Core.Game.Ai;
 using AnoMech.Core.Game.Party;
 using AnoMech.Core.SimObjects;
 using static AnoMech.Scenarios.Fru.P5ParadiseRegained.FruP5ParadiseRegainedState;
+using Actions = AnoMech.Scenarios.Fru.FruActions;
 
 namespace AnoMech.Scenarios.Fru.P5ParadiseRegained;
 
@@ -22,13 +23,14 @@ public sealed class FruP5ParadiseRegainedJpAi : IScenarioAi<FruP5ParadiseRegaine
         ai.Move(2f, () => ByRole(StackUnderFirstTower), jitter: 0f, arrivalTime: 8.3f);
         ai.Move(10f, () => ByRole(role => state.Rotate(FirstWingSpot(role))), jitter: 0f, arrivalTime: TowerHitAt(0));
         ai.Move(16.5f, () => ByRole(role => state.Rotate(SecondWingSpot(role))), jitter: 0f, arrivalTime: TowerHitAt(1));
-        ai.Move(25.5f, () => ByRole(PolarizingPreposition), jitter: 0f, arrivalTime: 30f);
-        ai.Move(30f, () => ByRole(role => LineSpot(role, 0, dodged: false)), jitter: 0f, arrivalTime: LinesAimedAt(0));
+        var earlier = state.PolarizingEarlier;
+        ai.Move(Math.Max(25.5f - earlier, TowerHitAt(2) + Actions.ParadiseTowerExplosion.Timing.DamageDelay), () => ByRole(PolarizingPreposition), jitter: 0f, arrivalTime: 30f - earlier);
+        ai.Move(30f - earlier, () => ByRole(role => LineSpot(role, 0, dodged: false)), jitter: 0f, arrivalTime: LinesAimedAt(0) - earlier);
         for (var round = 0; round < 4; round++)
         {
             var r = round;
-            if (r > 0) ai.Move(LinesAt(r) - 1.4f, () => ByRole(role => LineSpot(role, r, dodged: false)), jitter: 0f, arrivalTime: LinesAimedAt(r));
-            ai.Move(LinesAt(r) + 1.2f, () => ByRole(role => LineSpot(role, r, dodged: true)), jitter: 0f, arrivalTime: EchoAt(r));
+            if (r > 0) ai.Move(LinesAt(r) - earlier - 1.4f, () => ByRole(role => LineSpot(role, r, dodged: false)), jitter: 0f, arrivalTime: LinesAimedAt(r) - earlier);
+            ai.Move(LinesAt(r) - earlier + 1.2f, () => ByRole(role => LineSpot(role, r, dodged: true)), jitter: 0f, arrivalTime: EchoAt(r) - earlier);
         }
     }
 

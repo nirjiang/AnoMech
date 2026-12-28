@@ -18,6 +18,7 @@ using PracticeLoop = AnoMech.Core.Game.PracticeLoop;
 using AnoMech.Core.SimObjects;
 using AnoMech.Scenarios;
 using AnoMech.Scenarios.Fru;
+using AnoMech.Scenarios.Fru.P1ToP5;
 using static AnoMech.Core.Game.Game;
 using AnoMech.Core.Native.Implementations;
 
@@ -48,6 +49,7 @@ public unsafe class MainWindow : Window, IDisposable
     internal PartyPanelWindow PartyPanel { get; }
     private readonly MultiplayerUi multiplayerUi;
     private readonly ScenarioRegionMenu scenarioRegions;
+    private readonly FruMenuGroup[] fruGroups;
     internal Vector2 ScenarioPanelAnchor { get; private set; }
     internal Vector2 RightPanelAnchor { get; private set; }
     internal float ScenarioPanelHeight { get; private set; }
@@ -73,12 +75,15 @@ public unsafe class MainWindow : Window, IDisposable
     private int _selectedWaymark;
     private readonly Dictionary<IZone, int> _waymarkMemory = new();
 
-    // Seed for the next Start: empty rolls a fresh one each time, a number replays it every time.
-#if DEBUG
-    private int? SelectedSeed => int.TryParse(_seedText.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var seed) ? seed : null;
+    // Seed for the next Start: empty rolls a fresh one each time, a number replays it every time. A
+    // release build offers it for the whole FRU duty only.
+    private int? SelectedSeed => SeedApplies(_selectedScenario)
+        && int.TryParse(_seedText.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var seed) ? seed : null;
     private string _seedText = "";
+#if DEBUG
+    private static bool SeedApplies(IScenario? scenario) => true;
 #else
-    private int? SelectedSeed => null;
+    private static bool SeedApplies(IScenario? scenario) => scenario is FruP1ToP5Scenario;
 #endif
 
     // The region/group label currently selected in the strat picker, for scenarios that
@@ -129,6 +134,7 @@ public unsafe class MainWindow : Window, IDisposable
         PartyPanel = new PartyPanelWindow(this, Plugin.Multiplayer);
         multiplayerUi = new MultiplayerUi(plugin);
         scenarioRegions = new ScenarioRegionMenu(Plugin.Game.Catalog);
+        fruGroups = FruMenuGroup.Create(Plugin.Game.Catalog);
         IsOpen = false;
         RestoreSelectedScenario();
 
@@ -321,9 +327,19 @@ public unsafe class MainWindow : Window, IDisposable
         foreach (var zone in Plugin.Game.Catalog.Zones)
         {
             widest = Math.Max(widest, ImGui.CalcTextSize(zone.Name).X + style.IndentSpacing);
+            if (zone is FruZone)
+            {
+                foreach (var group in fruGroups)
+                {
+                    widest = Math.Max(widest, ImGui.CalcTextSize(group.Name).X + style.IndentSpacing * 2);
+                    foreach (var item in group.Entries)
+                        widest = Math.Max(widest, ImGui.CalcTextSize(item.Label).X + style.IndentSpacing * 2);
+                }
+                continue;
+            }
             foreach (var phase in Plugin.Game.Catalog.PhasesOf(zone))
                 foreach (var scenario in scenarioRegions.ScenariosOf(phase))
-                    widest = Math.Max(widest, ImGui.CalcTextSize(scenario.DisplayName()).X + style.IndentSpacing * (phase == FruZone.P1 ? 2 : 1));
+                    widest = Math.Max(widest, ImGui.CalcTextSize(scenario.DisplayName()).X + style.IndentSpacing);
         }
         var measured = widest
             + style.FramePadding.X * 2
@@ -377,50 +393,66 @@ public unsafe class MainWindow : Window, IDisposable
     {
         var inSession = InSession;
         var guest = IsGuest;
+        var locked = inSession && Plugin.Multiplayer.Session.Started;
         var buttonPadding = ImGui.GetStyle().FramePadding;
         buttonPadding.X += ScenarioButtonExtraPadding * ImGuiHelpers.GlobalScale;
         ImGui.PushStyleVar(ImGuiStyleVar.FramePadding, buttonPadding);
         ImGui.PushStyleVar(ImGuiStyleVar.ButtonTextAlign, new Vector2(0f, 0.5f));
-        foreach (var phase in Plugin.Game.Catalog.PhasesOf(zone))
+        var primary = _selectedScenario is { } current ? scenarioRegions.Primary(current) : null;
+        if (zone is FruZone)
         {
-            var isP1 = phase == FruZone.P1;
-            if (isP1)
+            foreach (var group in fruGroups)
             {
-                // A restored P1 selection would otherwise sit hidden in a collapsed tree.
-                if (_selectedScenario?.Phase == phase) ImGui.SetNextItemOpen(true, ImGuiCond.Once);
-                if (!ImGui.TreeNodeEx("P1###scenario-p1-group", ImGuiTreeNodeFlags.FramePadding)) continue;
+                ImGui.SetNextItemOpen(group.Entries.Any(item => item.Scenario == primary), ImGuiCond.Once);
+                if (!ImGui.TreeNodeEx($"{group.Name}###fru-{group.Name}", ImGuiTreeNodeFlags.FramePadding)) continue;
+                foreach (var item in group.Entries) DrawButton(item.Scenario, item.Label, item.Tooltip);
+                ImGui.TreePop();
             }
-            foreach (var scenario in scenarioRegions.ScenariosOf(phase))
-            {
-                var selected = _selectedScenario is { } current && scenarioRegions.Primary(current) == scenario;
-                var mpUnsupported = inSession && !scenario.SupportsMultiplayer;
-                if (selected) PushSelectedScenarioStyle();
-                else PushScenarioHoverStyle();
-                // Zone-qualified: two zones can hold same-named scenarios (UMAD and UCOB
-                // both have a P5 "Exaflares"), and a shared ImGui id makes the second
-                // button unclickable.
-                ImGui.PushID(scenario.FullName());
-                var buttonWidth = sectionRight - ImGui.GetCursorScreenPos().X;
-                ImGui.BeginDisabled(mpUnsupported || guest);
-                var clicked = ImGui.Button(scenario.DisplayName(), new Vector2(buttonWidth, 0));
-                ImGui.EndDisabled();
-                if ((mpUnsupported || guest) && ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
-                    ImGui.SetTooltip(guest ? "The host picks the scenario." : "This scenario doesn't support multiplayer.");
-                if (selected)
-                {
-                    DrawSelectionAccent();
-                    ImGui.PopStyleColor(3);
-                }
-                else
-                {
-                    ImGui.PopStyleColor(2);
-                }
-                ImGui.PopID();
-                if (clicked) SelectScenario(scenarioRegions.Resolve(scenario, _stratGroupMemory.GetValueOrDefault(scenario)));
-            }
-            if (isP1) ImGui.TreePop();
+        }
+        else
+        {
+            foreach (var phase in Plugin.Game.Catalog.PhasesOf(zone))
+                foreach (var scenario in scenarioRegions.ScenariosOf(phase))
+                    DrawButton(scenario, scenario.DisplayName(), null);
         }
         ImGui.PopStyleVar(2);
+
+        void DrawButton(IScenario scenario, string label, string? tooltip)
+        {
+            var selected = primary == scenario;
+            var mpUnsupported = inSession && !scenario.SupportsMultiplayer;
+            if (selected) PushSelectedScenarioStyle();
+            else PushScenarioHoverStyle();
+            // Zone-qualified: two zones can hold same-named scenarios (UMAD and UCOB
+            // both have a P5 "Exaflares"), and a shared ImGui id makes the second
+            // button unclickable.
+            ImGui.PushID(scenario.FullName());
+            var buttonWidth = sectionRight - ImGui.GetCursorScreenPos().X;
+            ImGui.BeginDisabled(mpUnsupported || guest || locked);
+            var clicked = ImGui.Button(label, new Vector2(buttonWidth, 0));
+            ImGui.EndDisabled();
+            if ((mpUnsupported || guest || locked) && ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
+                ImGui.SetTooltip(guest ? "The host picks the scenario." : locked ? LockedWhileRunning : "This scenario doesn't support multiplayer.");
+            else if (tooltip != null && ImGui.IsItemHovered())
+            {
+                ImGui.BeginTooltip();
+                ImGui.PushTextWrapPos(ImGui.GetFontSize() * 28);
+                ImGui.TextUnformatted(tooltip);
+                ImGui.PopTextWrapPos();
+                ImGui.EndTooltip();
+            }
+            if (selected)
+            {
+                DrawSelectionAccent();
+                ImGui.PopStyleColor(3);
+            }
+            else
+            {
+                ImGui.PopStyleColor(2);
+            }
+            ImGui.PopID();
+            if (clicked) SelectScenario(scenarioRegions.Resolve(scenario, _stratGroupMemory.GetValueOrDefault(scenario)));
+        }
     }
 
     private void RestoreSelectedScenario()
@@ -466,6 +498,7 @@ public unsafe class MainWindow : Window, IDisposable
     }
 
     private const string MpDisabledReason = "Disabled in a multiplayer session.";
+    private const string LockedWhileRunning = "Locked while the fight is running.";
 
     // Distinct, ordered region labels from the strats' IScenarioAi.Group; empty = ungrouped.
     private IReadOnlyList<string> StratGroups(IScenario scenario) => scenarioRegions.Groups(scenario);
@@ -503,38 +536,60 @@ public unsafe class MainWindow : Window, IDisposable
 
     // Every frame, Setup expanded or not: both Start buttons read these.
     // In a session the role comes from the Party panel seat, and only the host's region/strat
-    // is broadcast and run; each is reset, not just disabled, so a stale pick can't apply.
+    // is broadcast and run; a guest shows the host's, or nothing while the host's isn't ready.
     private void ReconcileSetup(bool mpConnected, bool mpGuest)
     {
         if (mpConnected) _roleOverride = null;
         if (mpGuest)
         {
-            _selectedStrat = 0;
-            _selectedStratGroup = null;
+            var strats = _selectedScenario!.AiStrats;
+            var hostStrat = Plugin.Multiplayer.Session.SelectedAi;
+            _selectedStrat = Plugin.Multiplayer.TryResolveScenario() == _selectedScenario && hostStrat >= 0 && hostStrat < strats.Count
+                ? hostStrat
+                : -1;
+            _selectedStratGroup = _selectedStrat >= 0 ? scenarioRegions.Region(_selectedScenario, strats[_selectedStrat]) : null;
+            return;
         }
         ReconcileStrat();
     }
 
-#if DEBUG
     private void DrawSeedControl()
     {
         ImGui.SetNextItemWidth(120f * ImGuiHelpers.GlobalScale);
         ImGui.InputTextWithHint("Seed##run-seed", "random", ref _seedText, 16, ImGuiInputTextFlags.CharsDecimal);
+        if (ImGui.IsItemHovered())
+            ImGui.SetTooltip("Replays the run's random draws, not anyone's inputs or the network's timing.");
         if (_seedText.Length > 0)
         {
             ImGui.SameLine();
             if (ImGui.SmallButton("Clear##run-seed")) _seedText = "";
         }
 
-        // The world keeps its last run's Rng until the next start reseeds it.
-        var lastText = Plugin.Game.World.Rng.Seed.ToString(CultureInfo.InvariantCulture);
-        ImGui.TextUnformatted($"Last seed: {lastText}");
-        ImGui.SameLine();
-        if (ImGui.SmallButton("Reuse##last-seed")) _seedText = lastText;
-        ImGui.SameLine();
-        if (ImGui.SmallButton("Copy##last-seed")) ImGui.SetClipboardText(lastText);
+        // A run Start has rolled, not the world's seed from before any run; a guest's run is the host's.
+        if (Plugin.Game.LastRun is not { StartedAt: { } startedAt } last)
+            ImGui.TextUnformatted("Last seed: no run yet");
+        else
+        {
+            if (last.Mode == AnoMech.Core.Game.SessionMode.Peer)
+                ImGui.TextUnformatted($"Last run #{last.RunNumber} ({startedAt:HH:mm:ss}) was the host's: its seed is in the host's log");
+            else
+            {
+                var lastText = last.Seed.ToString(CultureInfo.InvariantCulture);
+                ImGui.TextUnformatted($"Last seed: {lastText} (run #{last.RunNumber}, {startedAt:HH:mm:ss})");
+                ImGui.SameLine();
+                if (ImGui.SmallButton("Reuse##last-seed")) _seedText = lastText;
+                ImGui.SameLine();
+                if (ImGui.SmallButton("Copy##last-seed")) ImGui.SetClipboardText(lastText);
+            }
+            // A run with no logged result, a practice's included, reads as its status.
+            ImGui.TextUnformatted(last.Result is { } result ? $"Result ({last.ResultAt:HH:mm:ss}): {result}"
+                : last.Ended && last.Scenario is IDutyScenario ? "Ended with no result"
+                : $"Status: {last.Status}{(last.Ended ? " (ended)" : "")}");
+        }
         ImGui.Separator();
     }
+
+#if DEBUG
 
     // In a session MultiplayerManager owns DebugBotControl.Enabled per run, so route through its
     // sticky toggle (as the Party panel does); solo nothing else writes the flag.
@@ -573,7 +628,7 @@ public unsafe class MainWindow : Window, IDisposable
         var groups = StratGroups(scenario);
         if (groups.Count == 0)
         {
-            if (strats.Count > 1) _selectedStrat = Math.Clamp(_selectedStrat, 0, strats.Count - 1);
+            if (strats.Count > 0) _selectedStrat = Math.Clamp(_selectedStrat, 0, strats.Count - 1);
             return;
         }
         if (!GroupsContain(groups, _selectedStratGroup))
@@ -609,9 +664,10 @@ public unsafe class MainWindow : Window, IDisposable
             {
                 if (SettingsGrid.Begin("##scenario-setup-grid"))
                 {
+                    var locked = inSession && Plugin.Multiplayer.Session.Started;
                     if (!inSession) DrawRoleSelector();
-                    DrawStratSelector(mpGuest);
-                    DrawWaymarkSelector();
+                    DrawStratSelector(mpGuest, locked);
+                    DrawWaymarkSelector(mpGuest, locked);
                     SettingsGrid.End();
                 }
                 ImGui.TreePop();
@@ -633,6 +689,17 @@ public unsafe class MainWindow : Window, IDisposable
             ImGui.TreePop();
         }
 
+#if !DEBUG
+        if (SeedApplies(scenario))
+        {
+            ImGui.Spacing();
+            if (ImGui.TreeNodeEx("Seed###run-seed-v1", ImGuiTreeNodeFlags.FramePadding))
+            {
+                DrawSeedControl();
+                ImGui.TreePop();
+            }
+        }
+#endif
 #if DEBUG
         ImGui.Spacing();
         if (ImGui.TreeNodeEx("Debug###debug-v3",
@@ -663,7 +730,10 @@ public unsafe class MainWindow : Window, IDisposable
         ImGui.SameLine();
         ImGui.TextDisabled($"{scenario.Phase.Zone.Name} —");
         ImGui.SameLine(0f, 4f * uiScale);
-        ImGui.TextUnformatted(scenarioRegions.Primary(scenario).DisplayName());
+        var primary = scenarioRegions.Primary(scenario);
+        ImGui.TextUnformatted(primary.Phase.Zone is FruZone
+            ? fruGroups.SelectMany(group => group.Entries).Single(item => item.Scenario == primary).Title
+            : primary.DisplayName());
         DrawRunStatus(game);
 
         var dividerColor = StyleColor(ImGuiCol.TextDisabled);
@@ -699,11 +769,12 @@ public unsafe class MainWindow : Window, IDisposable
         if (game.LastRun is not { } run) return RunActive ? ("Running", RunningColor) : idle;
         if (run.Ended && run.Scenario != _selectedScenario) return idle;
         var status = run.Status;
-        if (IsFailed(status)) return ("Failed", FailedColor);
+        var practice = run.Scenario is IDutyScenario { IsCheckpointPractice: true };
+        if (IsFailed(status)) return (practice ? "Practice failed" : "Failed", FailedColor);
         return status switch
         {
-            SessionStatus.Succeeded => ("Cleared", RunningColor),
-            SessionStatus.CompletedWithMistake => ("Cleared with mistakes", MistakeColor),
+            SessionStatus.Succeeded => (practice ? "Practice cleared" : "Cleared", RunningColor),
+            SessionStatus.CompletedWithMistake => (practice ? "Practice cleared with mistakes" : "Cleared with mistakes", MistakeColor),
             _ when run.Ended => ("Stopped", StyleColor(ImGuiCol.TextDisabled)),
             SessionStatus.RunningWithMistake => ("Running with mistakes", MistakeColor),
             _ => ("Running", RunningColor),
@@ -911,6 +982,19 @@ public unsafe class MainWindow : Window, IDisposable
         if (mpActive && ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
             ImGui.SetTooltip(MpDisabledReason);
         ImGui.SameLine();
+        ImGui.BeginDisabled(mpActive);
+        var keepGoing = Plugin.Config.KeepGoingAfterHits;
+        if (ImGui.Checkbox("Keep going after hits", ref keepGoing))
+        {
+            Plugin.Config.KeepGoingAfterHits = keepGoing;
+            Plugin.Config.Save();
+        }
+        ImGui.EndDisabled();
+        if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
+            ImGui.SetTooltip(mpActive
+                ? MpDisabledReason
+                : "Survive lethal hits at full HP and show mistakes in a separate window. Enrages and failed checkpoints still end the run.");
+        ImGui.SameLine();
         // A host rerunning on its own would desync the session, so this is solo-only.
         if (mpActive) practice.AutoRestart = false;
         ImGui.BeginDisabled(mpActive);
@@ -928,7 +1012,8 @@ public unsafe class MainWindow : Window, IDisposable
     // Drawn below the strat picker for scenarios that declare WaymarkPresets. _selectedWaymark
     // is the index passed to RunScenario on Start; changing it while a scenario is loaded
     // re-places the markers immediately (same live-feedback loop as the position readout).
-    private void DrawWaymarkSelector()
+    // A guest only shows the host's layout, blank while the host hasn't picked this scenario.
+    private void DrawWaymarkSelector(bool mpGuest, bool locked)
     {
         if (_selectedScenario is null) return;
         var presets = _selectedScenario.Phase.Zone.WaymarkPresets;
@@ -940,12 +1025,26 @@ public unsafe class MainWindow : Window, IDisposable
 
         SettingsGrid.Row("Waymarks:");
         ImGui.SetNextItemWidth(SetupDropdownWidth * ImGuiHelpers.GlobalScale);
+        if (mpGuest)
+        {
+            var hostWaymark = Plugin.Multiplayer.TryResolveScenario() == _selectedScenario ? Plugin.Multiplayer.Session.SelectedWaymark : -1;
+            ImGui.BeginDisabled();
+            ImGui.Combo("##waymarks", ref hostWaymark, labels, labels.Length);
+            ImGui.EndDisabled();
+            if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
+                ImGui.SetTooltip("Only the host's selection is used in multiplayer.");
+            return;
+        }
+        ImGui.BeginDisabled(locked);
         if (ImGui.Combo("##waymarks", ref _selectedWaymark, labels, labels.Length))
         {
             _waymarkMemory[_selectedScenario.Phase.Zone] = _selectedWaymark;
             if (Plugin.Game.World.Map.IsInInstance)
                 Plugin.Game.World.PlaceWaymarks(presets[_selectedWaymark].Markers);
         }
+        ImGui.EndDisabled();
+        if (locked && ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
+            ImGui.SetTooltip(LockedWhileRunning);
     }
 
     private void DrawRoleSelector()
@@ -960,13 +1059,13 @@ public unsafe class MainWindow : Window, IDisposable
     // Only meaningful when a scenario offers more than one strat; hidden otherwise.
     // When the scenario declares StratGroups, a region-button row is drawn above the
     // dropdown and the dropdown is filtered to the selected region.
-    private void DrawStratSelector(bool mpGuest)
+    private void DrawStratSelector(bool mpGuest, bool locked)
     {
         if (_selectedScenario is null) return;
         var strats = _selectedScenario.AiStrats;
         var groups = StratGroups(_selectedScenario);
         if (groups.Count == 0 && strats.Count <= 1) return;
-        ImGui.BeginDisabled(mpGuest);
+        ImGui.BeginDisabled(mpGuest || locked);
         if (groups.Count > 0)
             DrawGroupedStratSelector(strats, groups);
         else
@@ -978,8 +1077,8 @@ public unsafe class MainWindow : Window, IDisposable
             ImGui.Combo("##strat", ref _selectedStrat, labels, labels.Length);
         }
         ImGui.EndDisabled();
-        if (mpGuest && ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
-            ImGui.SetTooltip("Only the host's selection is used in multiplayer.");
+        if ((mpGuest || locked) && ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
+            ImGui.SetTooltip(mpGuest ? "Only the host's selection is used in multiplayer." : LockedWhileRunning);
     }
 
     // Region buttons + a region-filtered strat dropdown, over the pick ReconcileStrat keeps valid.

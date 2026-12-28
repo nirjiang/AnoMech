@@ -166,12 +166,14 @@ internal sealed class SessionStream(Guid self, bool isHost, long epoch, Func<lon
 
     // The other end no longer has what we asked for: we go on from `next`. The host only hears
     // this from a peer it asked, about the stream it has.
-    public void Lost(Guid sender, long next, long senderEpoch = 0)
+    public bool Lost(Guid sender, long next, long senderEpoch = 0)
     {
-        if (isHost && (!remotes.TryGetValue(sender, out var known) || known.Epoch != senderEpoch)) return;
-        var remote = RemoteOf(sender);
-        remote.Started = true;
-        remote.Received = Math.Max(remote.Received, next - 1);
+        if (!remotes.TryGetValue(sender, out var remote) || !remote.Started) return false;
+        if (isHost && remote.Epoch != senderEpoch) return false;
+        if (remote.GapFrom != remote.Received + 1 || next <= remote.GapFrom) return false;
+        remote.Received = next - 1;
+        remote.GapFrom = 0;
+        return true;
     }
 
     private Remote RemoteOf(Guid id)

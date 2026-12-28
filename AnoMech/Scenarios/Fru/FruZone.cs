@@ -20,6 +20,8 @@ public sealed class FruZone : IZone
             [MapEffect.OracleStage] = 0x1,
             [MapEffect.OracleFloor] = 0x1,
         });
+    internal static readonly Phase P4Opening = new(Instance, "P4", WeatherId.Oracle, BgmId.OracleAndUsurper,
+        arenaMapEffectOverrides: P3.ArenaMapEffectOverrides);
     public static readonly Phase P4 = new(Instance, "P4", WeatherId.Oracle, BgmId.OracleAndUsurper,
         arenaMapEffectOverrides: new Dictionary<byte, ushort>
         {

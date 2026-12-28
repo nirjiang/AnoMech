@@ -35,6 +35,9 @@ public sealed class FruP2DiamondDustJpScenario : IScenario, IScenarioRegionVaria
     private SimEnemy? usurper, mirror;
     private readonly FruHolyPuddles puddles = new();
 
+    // The Usurper an earlier mechanic of the same fight already has on the field; this run spawns none.
+    internal SimEnemy? ExistingUsurper { get; set; }
+
     public void Run(SimWorld worldParam, int? selectedAi)
     {
         world = worldParam;
@@ -110,7 +113,7 @@ public sealed class FruP2DiamondDustJpScenario : IScenario, IScenarioRegionVaria
 
     private void SpawnActors()
     {
-        usurper = world.SpawnEnemy(new EnemySpawnConfig(
+        usurper = ExistingUsurper is { IsActive: true } existing ? existing : world.SpawnEnemy(new EnemySpawnConfig(
             BNpcBaseId: BNpcBaseId.UsurperP2,
             NameId: BNpcNameId.Usurper,
             Level: Level,

@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Numerics;
+using AnoMech.Core.Combat;
 using AnoMech.Core.Native.Implementations;
 using AnoMech.Core.Native.Implementations.Pointers;
 using AnoMech.Core.Native.Interfaces;
@@ -50,6 +52,8 @@ public sealed unsafe class UserActions : IUserActions
     private ActionType pendingType;
     private uint pendingAction;
     private ulong pendingTarget;
+    private Vector3? pendingGroundTarget;
+    private ushort pendingSequence;
     private float pendingTotal, pendingMax;
 
     // Dedup gate: LastUsedActionSequence advances only at an action's actual execution,
@@ -80,7 +84,7 @@ public sealed unsafe class UserActions : IUserActions
         hooks.AdjustActionStatus = AdjustActionStatus;
         // The server shows a swing to the party as it would any action.
         foreach (var autoAttacks in handlers.OfType<AutoAttackHandler>())
-            autoAttacks.Swung += (actionId, targetId) => Acted?.Invoke(new PlayerAction(PlayerActionStep.Resolved, ActionType.Action, actionId, targetId));
+            autoAttacks.Swung += swing => Acted?.Invoke(swing);
     }
 
     private bool Runs(IUserActionHandler handler) => Enabled || handler.RunsWhenDisabled;
@@ -94,6 +98,16 @@ public sealed unsafe class UserActions : IUserActions
         pendingResolve = false;
         if (!SimActive) return;
         foreach (var handler in handlers) if (Runs(handler)) handler.OnScenarioStart();
+    }
+
+    public void SetRecast(uint actionId, float seconds)
+    {
+        if (SimActive) RecastTimes.Set(actionId, seconds);
+    }
+
+    public void SetPracticeJobResources(float percent)
+    {
+        if (SimActive) JobActions.SetPracticeResources(PlayerJob.Current, percent);
     }
 
     // Called by Game when the sim zone first loads (a true session start, not a restart within
@@ -122,7 +136,21 @@ public sealed unsafe class UserActions : IUserActions
         ResolvePendingCast();
     }
 
-    private void OnActionExecuted(ActionType actionType, uint actionId, ulong targetId)
+    public void ApplyAcceptedStarryMuse(ulong targetId)
+    {
+        if (!SimActive) return;
+        foreach (var handler in handlers)
+            if (handler is JobActionHandler or PictomancerStateHandler && Runs(handler)) handler.OnAction(ActionType.Action, DutyActions.StarryMuse, targetId);
+    }
+
+    public void ApplyAcceptedSummon(uint actionId, ulong targetId)
+    {
+        if (!SimActive) return;
+        foreach (var handler in handlers)
+            if (handler is JobActionHandler or SummonerStateHandler && Runs(handler)) handler.OnAction(ActionType.Action, actionId, targetId);
+    }
+
+    private void OnActionExecuted(ActionType actionType, uint actionId, ulong targetId, Vector3? groundTarget)
     {
         if (!SimActive) return;
         var am = ActionManager.Instance();
@@ -137,21 +165,30 @@ public sealed unsafe class UserActions : IUserActions
         var bc = (BattleChara*)(Plugin.ObjectTable.LocalPlayer?.Address ?? 0);
         bool hardCast = bc != null && bc->CastInfo.IsCasting && bc->CastInfo.TotalCastTime > 0.1f
                         && bc->CastInfo.ActionId == actionId;
+        if (hardCast && (ulong)bc->CastInfo.TargetId is not (0 or 0xE0000000))
+            targetId = bc->CastInfo.TargetId;
+        if (targetId is 0 or 0xE0000000 && (Plugin.TargetManager.SoftTarget ?? Plugin.TargetManager.Target) is { } target
+            && actionType == ActionType.Action && Natives.Data.Action(actionId) is { CanTargetHostile: true })
+            targetId = target.GameObjectId;
         if (hardCast)
         {
             pendingResolve = true;
             pendingType = actionType;
             pendingAction = actionId;
             pendingTarget = targetId;
+            pendingGroundTarget = groundTarget;
+            pendingSequence = seq;
             pendingTotal = bc->CastInfo.TotalCastTime;
             pendingMax = bc->CastInfo.CurrentCastTime;
-            Acted?.Invoke(new PlayerAction(PlayerActionStep.CastStarted, actionType, actionId, targetId, pendingTotal));
+            Acted?.Invoke(new PlayerAction(PlayerActionStep.CastStarted, actionType, actionId, targetId, pendingTotal, groundTarget));
             foreach (var handler in handlers) if (Runs(handler)) handler.OnCastStart(actionType, actionId);
         }
         else
         {
-            Acted?.Invoke(new PlayerAction(PlayerActionStep.Resolved, actionType, actionId, targetId));
-            foreach (var handler in handlers) if (Runs(handler)) handler.OnAction(actionType, actionId, targetId);
+            Resolve(new PlayerAction(PlayerActionStep.Resolved, actionType, actionId, targetId, GroundTarget: groundTarget)
+            {
+                SourceSequence = seq,
+            });
         }
     }
 
@@ -168,21 +205,35 @@ public sealed unsafe class UserActions : IUserActions
             return;
         }
 
-        // Cast ended: apply only if it reached the slidecast window, which an interrupt never does.
-        if (pendingMax >= pendingTotal - Plugin.Config.CastInterruptThreshold)
+        // Clear this cast before dispatch: the ActionEffect can release a queued action.
+        var completed = pendingMax >= pendingTotal - Plugin.Config.CastInterruptThreshold;
+        pendingResolve = false;
+        pendingMax = 0;
+        if (completed)
         {
             var am = ActionManager.Instance();
             if (am != null) processedSeq = am->LastUsedActionSequence; // dedup any re-entrant combo fire during dispatch
-            Acted?.Invoke(new PlayerAction(PlayerActionStep.Resolved, pendingType, pendingAction, pendingTarget));
-            foreach (var handler in handlers) if (Runs(handler)) handler.OnAction(pendingType, pendingAction, pendingTarget);
+            Resolve(new PlayerAction(PlayerActionStep.Resolved, pendingType, pendingAction, pendingTarget, pendingTotal, pendingGroundTarget)
+            {
+                SourceSequence = pendingSequence,
+            });
         }
         else
         {
             Acted?.Invoke(new PlayerAction(PlayerActionStep.Interrupted, pendingType, pendingAction, pendingTarget));
             foreach (var handler in handlers) if (Runs(handler)) handler.OnCastInterrupted(pendingType, pendingAction);
         }
-        pendingResolve = false;
-        pendingMax = 0;
+    }
+
+    private void Resolve(PlayerAction action)
+    {
+        action = action with
+        {
+            LocalEffectScheduled = action.ActionType == ActionType.Action
+                && (Enabled || Plugin.Game?.World.Combat is not null),
+        };
+        Acted?.Invoke(action);
+        foreach (var handler in handlers) if (Runs(handler)) handler.OnAction(action);
     }
 
     public void Dispose()

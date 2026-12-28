@@ -27,6 +27,31 @@ public class SessionStreamTests
         Assert.That(net.Problems(), Is.Empty);
     }
 
+    [Test]
+    public void LossMustAnswerTheCurrentGapInTheCurrentPeerStream()
+    {
+        var host = new SessionStream(Guid.NewGuid(), true, 0, () => 0);
+        var peer = Guid.NewGuid();
+        const long epoch = 17;
+        host.Hello(peer, epoch, -1);
+
+        Assert.That(host.Lost(peer, 4, epoch), Is.False, "no gap was requested");
+        var missed = new ClaimRoleMessage(peer, PartyRole.OffTank) { Seq = 1, Epoch = epoch };
+        var later = missed with { Seq = 4 };
+        Assert.That(host.Take(peer, later, out var ask), Is.False);
+        Assert.That(ask, Is.EqualTo(new StreamGapMessage(peer, 1)));
+        Assert.That(host.Lost(peer, 4, epoch - 1), Is.False, "a previous connection cannot answer");
+        Assert.That(host.Take(peer, missed, out _), Is.True);
+        Assert.That(host.Lost(peer, 4, epoch), Is.False, "the missing message has arrived");
+
+        Assert.That(host.Take(peer, later, out ask), Is.False);
+        Assert.That(ask, Is.EqualTo(new StreamGapMessage(peer, 2)));
+        Assert.That(host.Lost(peer, 2, epoch), Is.False, "the response must advance past the gap");
+        Assert.That(host.Lost(peer, 4, epoch), Is.True);
+        Assert.That(host.Lost(peer, 4, epoch), Is.False, "a duplicate loss cannot advance the stream again");
+        Assert.That(host.Take(peer, later, out _), Is.True);
+    }
+
     private sealed class StreamNet
     {
         // MultiplayerManager's own: PingIntervalSeconds, HelloRetrySeconds, ReconnectBackoff.

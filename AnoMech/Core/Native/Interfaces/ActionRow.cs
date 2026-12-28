@@ -17,4 +17,10 @@ public sealed record ActionRow(
     sbyte AttackType,
     // Aimed at a ground point: the server's ActionEffect then carries no animation target.
     bool TargetArea,
-    bool IsPlayerAction);
+    bool IsPlayerAction,
+    bool CanTargetHostile = false,
+    sbyte Range = 0,
+    bool IsRoleAction = false,
+    bool IsPvP = false,
+    uint ClassJobId = 0,
+    uint ClassJobCategoryId = 0);

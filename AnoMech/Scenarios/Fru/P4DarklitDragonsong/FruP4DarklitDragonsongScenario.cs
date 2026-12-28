@@ -203,7 +203,7 @@ public sealed class FruP4DarklitDragonsongScenario : IScenario
     {
         if (fragmentBroken || fragment is null || !resolved.NpcHits.Contains(fragment) || FragmentSurvives.Contains(resolved.Action.ActionId)) return;
         fragmentBroken = true;
-        world.Fail($"{Natives.Data.ActionName(resolved.Action.ActionId)} hit the Fragment of Fate");
+        world.ReportMistake($"{Natives.Data.ActionName(resolved.Action.ActionId)} hit the Fragment of Fate", fragment);
     }
 
     private List<SimCharacter> Waters()

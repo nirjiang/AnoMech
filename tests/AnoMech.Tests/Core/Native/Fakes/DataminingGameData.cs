@@ -10,9 +10,11 @@ namespace AnoMech.Tests;
 internal sealed class DataminingGameData(FakeRsvFunctions rsv) : IGameData
 {
     private static readonly Lazy<Sheet> Actions = Load("Action");
+    private static readonly Lazy<Sheet> Attracts = Load("Attract");
     private static readonly Lazy<Sheet> BNpcBases = Load("BNpcBase");
     private static readonly Lazy<Sheet> BNpcNames = Load("BNpcName");
     private static readonly Lazy<Sheet> ClassJobs = Load("ClassJob");
+    private static readonly Lazy<Sheet> ClassJobCategories = Load("ClassJobCategory");
     private static readonly Lazy<Sheet> Knockbacks = Load("Knockback");
     private static readonly Lazy<Sheet> ModelCharas = Load("ModelChara");
     private static readonly Lazy<Sheet> ModelSkeletons = Load("ModelSkeleton");
@@ -39,7 +41,13 @@ internal sealed class DataminingGameData(FakeRsvFunctions rsv) : IGameData
             row.Bool("CanTargetParty"),
             row.SByte("AttackType"),
             row.Bool("TargetArea"),
-            row.Bool("IsPlayerAction"));
+            row.Bool("IsPlayerAction"),
+            row.Bool("CanTargetHostile"),
+            row.SByte("Range"),
+            row.Bool("IsRoleAction"),
+            row.Bool("IsPvP"),
+            unchecked((uint)row.SByte("ClassJob")),
+            row.UInt("ClassJobCategory"));
     }
 
     // Every action a player presses outside PvP.
@@ -51,10 +59,20 @@ internal sealed class DataminingGameData(FakeRsvFunctions rsv) : IGameData
             ? new KnockbackRow(knockbackId, row.Byte("Distance"), row.Byte("Speed"), row.Byte("Direction"))
             : null;
 
+    public AttractRow? Attract(uint attractId)
+        => Attracts.Value.Row(attractId) is { } row
+            ? new AttractRow(attractId, row.UShort("MaxDistance"), row.UShort("Speed"), row.UShort("MinRemainingDistance"), row.Byte("Direction"),
+                row.Bool("UseDistanceBetweenHitboxes"))
+            : null;
+
     public ClassJobRow? ClassJob(uint classJobId)
         => ClassJobs.Value.Row(classJobId) is { } row
-            ? new ClassJobRow(classJobId, row.UInt("LimitBreak1"), row.UInt("LimitBreak2"), row.UInt("LimitBreak3"))
+            ? new ClassJobRow(classJobId, row.UInt("LimitBreak1"), row.UInt("LimitBreak2"), row.UInt("LimitBreak3"), row.UInt("ClassJobParent"))
             : null;
+
+    public bool ClassJobCategoryIncludes(uint classJobCategoryId, uint classJobId)
+        => ClassJobs.Value.Row(classJobId) is { } job && job.Text("Abbreviation") is { Length: > 0 } abbreviation
+           && ClassJobCategories.Value.Row(classJobCategoryId) is { } category && category.Bool(abbreviation);
 
     public BNpcBaseRow? BNpcBase(uint bnpcBaseId)
         => BNpcBases.Value.Row(bnpcBaseId) is { } row
@@ -73,7 +91,8 @@ internal sealed class DataminingGameData(FakeRsvFunctions rsv) : IGameData
 
     public StatusRow? Status(ushort statusId)
         => Statuses.Value.Row(statusId) is { } row
-            ? new StatusRow(statusId, Resolve(row.Text("Name")) ?? "", row.Bool("LockMovement"), row.Bool("LockActions"), row.Bool("LockControl"), row.Byte("MaxStacks"))
+            ? new StatusRow(statusId, Resolve(row.Text("Name")) ?? "", row.Bool("LockMovement"), row.Bool("LockActions"), row.Bool("LockControl"), row.Byte("MaxStacks"),
+                row.Bool("CanDispel"))
             : null;
 
     public TerritoryTypeRow? TerritoryType(uint territoryId)

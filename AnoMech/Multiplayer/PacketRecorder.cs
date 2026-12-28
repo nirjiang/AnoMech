@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
 using AnoMech.Core;
+using AnoMech.Core.Combat;
 using AnoMech.Core.Game;
 using AnoMech.Core.Game.Party;
 using AnoMech.Core.Native.Interfaces;
@@ -30,6 +31,11 @@ internal sealed class PacketRecorder
     private readonly List<GamePacket> pending = [];
     // Host entity ids of the actors spawned while recording: the only ones peers have.
     private readonly HashSet<uint> spawned = [];
+    private readonly Dictionary<uint, uint> npcGenerations = [];
+    private uint lastNpcGeneration;
+
+    public uint NpcGeneration(uint actor) => npcGenerations.GetValueOrDefault(actor);
+
     // Those despawned since, which a status still names as its applier.
     private readonly HashSet<uint> gone = [];
     private readonly Dictionary<IBattleCharaProxy, (PartyRole Role, SeatKind Kind)> seats = new();
@@ -37,6 +43,8 @@ internal sealed class PacketRecorder
     private readonly HashSet<uint> unruled = [];
     private readonly RecordingBattleChara localPlayer;
     private PartyRole? shownBy;
+    private bool releasedToSeat;
+    private bool answerOnly;
 
     public bool Recording { get; set; }
     public bool HasPending => pending.Count > 0;
@@ -98,6 +106,8 @@ internal sealed class PacketRecorder
         }
     }
 
+    public void RecordBgm(ushort bgmId) => Add(new BgmPacket(bgmId));
+
     // The PlayerStateFlags each remote seat's own client would get: the same rule SimPlayer applies
     // for the local player, from the statuses the host holds on that seat.
     public void RecordAfflictions(SimParty party)
@@ -120,19 +130,33 @@ internal sealed class PacketRecorder
 
     private void Add(GamePacket packet)
     {
-        if (Recording) pending.Add(shownBy is { } seat ? packet with { ShownBy = seat } : packet);
+        if (!Recording) return;
+        if (shownBy is { } seat)
+        {
+            if (answerOnly && packet is not EffectPacket) return;
+            packet = packet with { ShownBy = seat, ReleasedToSeat = releasedToSeat && packet is EffectPacket or EffectResultPacket, AnswerOnly = answerOnly };
+        }
+        pending.Add(packet);
     }
 
     // What `show` sends is the seat's own action, which its client showed already: tagged so that
-    // client skips it, and kept off the host's own player.
-    public void ShownBy(PartyRole seat, Action show)
+    // client skips it, and kept off the host's own player. releaseToSeat: its effects and their
+    // confirmations are the exception, the host's ledger's result for that client to take.
+    public void ShownBy(PartyRole seat, Action show, bool releaseToSeat = false, bool replyOnly = false)
     {
         shownBy = seat;
+        releasedToSeat = releaseToSeat;
+        answerOnly = replyOnly;
         try { show(); }
-        finally { shownBy = null; }
+        finally
+        {
+            shownBy = null;
+            releasedToSeat = false;
+            answerOnly = false;
+        }
     }
 
-    private bool AlreadyShown(RecordingBattleChara proxy) => shownBy != null && ReferenceEquals(proxy, localPlayer);
+    private bool AlreadyShown(RecordingBattleChara proxy) => answerOnly || shownBy != null && ReferenceEquals(proxy, localPlayer);
 
     // ── Addressing ───────────────────────────────────────────────────────────
 
@@ -253,7 +277,7 @@ internal sealed class PacketRecorder
                 effect.SpellId, effect.AnimationVariation, effect.Flags, effect.Rotation, effect.Position.X, effect.Position.Y, effect.Position.Z,
                 ActorOf(effect.AnimationTarget),
                 effect.Targets?.Select(t => new EffectTargetPacket(ActorOf(t.Id), t.Effects?.ToList())).ToList(),
-                ActorOf(effect.Ballista));
+                ActorOf(effect.Ballista), effect.SourceSequence);
         });
 
     private void RecordStatusList(IBattleCharaProxy proxy, IReadOnlyList<StatusSlot> statuses, uint health, uint mana, byte shield)
@@ -271,6 +295,7 @@ internal sealed class PacketRecorder
     private void RecordDespawn(uint entityId)
     {
         if (!spawned.Remove(entityId)) return;
+        npcGenerations.Remove(entityId);
         gone.Add(entityId);
         Add(new DespawnPacket(entityId));
     }
@@ -284,10 +309,12 @@ internal sealed class PacketRecorder
             SimAssets.WarnIfUnknown(SimAssetKind.ModelChara, config.ModelCharaId, "NPC spawn model");
             SimAssets.WarnIfUnknown(SimAssetKind.Layout, config.LayoutId, "NPC spawn layout");
             spawned.Add(entityId);
+            var generation = ++lastNpcGeneration;
+            npcGenerations[entityId] = generation;
             Add(new SpawnNpcPacket(entityId, config.BNpcBaseId, config.NameId, config.Level, config.Targetable, config.EnemyList,
                 config.Visibility, config.ModelCharaId, config.InitialModeAttributeFlags, config.DisplayFlags, config.Engaged, config.LayoutId,
                 config.IsHostile, placement.Position.X, placement.Position.Y, placement.Position.Z, placement.Rotation,
-                config.ModelState, config.ModelScale, config.Appearance, config.Statuses?.ToList()));
+                config.ModelState, config.ModelScale, config.Appearance, config.Statuses?.ToList()) { Generation = generation });
         }
         return new RecordingBattleChara(chara, this, entityId);
     }
@@ -409,15 +436,20 @@ internal sealed class PacketRecorder
             return sequence;
         }
 
-        public void ReceiveEffectResult(uint globalSequence, byte targetIndex, uint health)
+        public void ReceiveEffectResult(uint globalSequence, byte targetIndex, uint health, uint effectTargetEntityId = 0, byte? clearedStatusSlot = null,
+            StatusSlot? fullStatus = null)
         {
-            recorder.Record(this, Delivery.Everyone, (actor, _) => new EffectResultPacket(actor, globalSequence, targetIndex, health, inner.MaxHealth));
-            inner.ReceiveEffectResult(globalSequence, targetIndex, health);
+            recorder.Record(this, Delivery.Everyone, (actor, _) => new EffectResultPacket(actor, globalSequence, targetIndex, health, inner.MaxHealth,
+                recorder.ActorOf(effectTargetEntityId), clearedStatusSlot, fullStatus is { } s && clearedStatusSlot is { } slot
+                    ? new StatusSlotPacket(slot, s.StatusId, s.Param, s.RemainingTime, recorder.SourceOf(s.SourceEntityId)) : null));
+            inner.ReceiveEffectResult(globalSequence, targetIndex, health, effectTargetEntityId, clearedStatusSlot, fullStatus);
         }
 
         public void ActorControl(uint category, uint arg1 = 0, uint arg2 = 0, uint arg3 = 0, uint arg4 = 0, uint arg5 = 0, uint arg6 = 0, uint arg7 = 0, uint arg8 = 0)
         {
             recorder.RecordControl(this, category, [arg1, arg2, arg3, arg4, arg5, arg6, arg7, arg8]);
+            // A remote player's gauge is recorded for that peer's HUD only.
+            if (category == Core.Game.ActorControl.LimitBreakGaugeCategory && !ReferenceEquals(this, recorder.localPlayer)) return;
             if (!recorder.AlreadyShown(this)) inner.ActorControl(category, arg1, arg2, arg3, arg4, arg5, arg6, arg7, arg8);
         }
 
@@ -539,6 +571,7 @@ internal sealed class PacketRecorder
         public bool IsActive => Real.IsActive;
         public void TickGuard() => Real.TickGuard();
         public bool Enter(uint territoryId, Vector3 playerSpawn) => Real.Enter(territoryId, playerSpawn);
+        public CombatStats? SyncedCombatStats() => Real.SyncedCombatStats();
         public void Revert() => Real.Revert();
 
         public void ApplyWeather(byte weatherId)

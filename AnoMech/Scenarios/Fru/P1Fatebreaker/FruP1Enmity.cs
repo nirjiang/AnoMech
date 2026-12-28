@@ -10,8 +10,9 @@ using FFXIVClientStructs.FFXIV.Client.Game;
 
 namespace AnoMech.Scenarios.Fru.P1Fatebreaker;
 
-// Who the boss is on for one P1 pull: not an enmity table. Only a valid Provoke moves it, or its
-// holder's death. No threat is counted, and Shirk isn't supported.
+// Who the boss is on for one pull of the P1 Fatebreaker or the P2 Usurper: not an enmity table. Only
+// a valid Provoke moves it, or its holder's death. No threat is counted, and Shirk isn't supported.
+// Provoke's recast is on the ledger, so it carries from one stage to the next.
 internal sealed class FruP1Enmity(SimWorld world, DutyCombat combat)
 {
     public const uint ProvokeActionId = 7533;
@@ -19,7 +20,6 @@ internal sealed class FruP1Enmity(SimWorld world, DutyCombat combat)
     public const float ProvokeRange = 25f;
     private const float ReleaseAnimationLock = 0.6f;
 
-    private readonly Dictionary<SimCharacter, float> provokeReadyAt = [];
     private SimEnemy? boss;
 
     public SimCharacter? Top { get; private set; }
@@ -36,11 +36,19 @@ internal sealed class FruP1Enmity(SimWorld world, DutyCombat combat)
 
     public void ShowTarget() => boss?.SetTarget(Top, follow: false);
 
+    // A seat's resolved Provoke on the boss, the local player's or a remote one's.
+    public void OnSeatActed(SimCharacter player, PlayerAction acted)
+    {
+        if (acted.Step != PlayerActionStep.Resolved || acted.ActionType != ActionType.Action || acted.ActionId != ProvokeActionId) return;
+        if (boss is null || acted.TargetId != (ulong)boss.GameObjectId) return;
+        TryProvoke(player);
+    }
+
     // The one way to take the boss, for a bot's intent and a real press alike.
     public bool TryProvoke(SimCharacter caster)
     {
         if (!CanProvoke(caster)) return false;
-        provokeReadyAt[caster] = world.Events.Elapsed + ProvokeRecastSeconds;
+        combat.StartRecast(caster, ProvokeActionId, ProvokeRecastSeconds);
         Top = caster;
         ShowTarget();
         ShowBotProvoke(caster);
@@ -53,7 +61,7 @@ internal sealed class FruP1Enmity(SimWorld world, DutyCombat combat)
         if (caster is not ISimPartyMember { Role: PartyRole.MainTank or PartyRole.OffTank }) return false;
         if (DutyCombat.JobOf(caster) is not (JobId.Paladin or JobId.Warrior or JobId.DarkKnight or JobId.Gunbreaker)) return false;
         if (boss is not { Dead: false, Targetable: true, IsActive: true } fatebreaker) return false;
-        if (provokeReadyAt.TryGetValue(caster, out var readyAt) && world.Events.Elapsed < readyAt) return false;
+        if (combat.Recasting(caster, ProvokeActionId)) return false;
         var delta = fatebreaker.Position - caster.Position;
         var reach = ProvokeRange + fatebreaker.HitboxRadius;
         return delta.X * delta.X + delta.Z * delta.Z <= reach * reach;

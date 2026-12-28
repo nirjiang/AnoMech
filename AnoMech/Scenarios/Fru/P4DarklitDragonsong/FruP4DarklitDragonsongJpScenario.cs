@@ -29,6 +29,7 @@ public sealed class FruP4DarklitDragonsongJpScenario : IScenario, IScenarioRegio
     ];
 
     public void DrawSettings() => settingsWindow.Draw();
+    internal void DrawSettingsWithSomberDanceTank() => settingsWindow.Draw(somberDanceTank: true);
     public object SettingsOverrides => settingsWindow.Overrides;
     private readonly FruP4DarklitDragonsongJpSettingsWindow settingsWindow = new();
 
@@ -52,6 +53,13 @@ public sealed class FruP4DarklitDragonsongJpScenario : IScenario, IScenarioRegio
     private bool fragmentBroken;
     private readonly List<MapEffectTower> towers = [];
 
+    // What an earlier part of the same fight already has on the field; this run spawns none of them.
+    internal SimEnemy? ExistingUsurper { get; set; }
+    internal SimEnemy? ExistingOracle { get; set; }
+    internal SimEnemy? ExistingFragment { get; set; }
+    // The full P4 stage's run, on all three of them: the one the numeric Akh Morn hit is for.
+    private bool onTheStageActors;
+
     public void Run(SimWorld worldParam, int? selectedAi)
     {
         world = worldParam;
@@ -73,7 +81,8 @@ public sealed class FruP4DarklitDragonsongJpScenario : IScenario, IScenarioRegio
         world.Events.Add(2.4f, () => wyrm?.SetTarget(world.Party.Get(PartyRole.OffTank), follow: false));
         world.Events.Add(6.6f, AkhRhai);
         world.Events.Add(6.6f, DrachenArmor);
-        world.Events.Add(6.6f, EdgeOfOblivion);
+        // The full P4 stage casts this one on its own clock from the Fragment's spawn.
+        if (ExistingFragment is not { IsActive: true }) world.Events.Add(6.6f, EdgeOfOblivion);
         for (var hit = 0; hit < 10; hit++)
             world.Events.Add(9.15f + hit * 0.59f, RepeatAkhRhai);
         world.Events.Add(12.6f, () => oracle?.PlayActionTimeline(TimelineId.OracleShow));
@@ -135,7 +144,8 @@ public sealed class FruP4DarklitDragonsongJpScenario : IScenario, IScenarioRegio
     // TODO: the Fragment's HP bar empties when it's hit; a spawned enemy's HP can't be set.
     private void SpawnActors()
     {
-        usurper = world.SpawnEnemy(new EnemySpawnConfig(
+        onTheStageActors = ExistingUsurper is { IsActive: true } && ExistingOracle is { IsActive: true } && ExistingFragment is { IsActive: true };
+        usurper = ExistingUsurper is { IsActive: true } existingUsurper ? existingUsurper : world.SpawnEnemy(new EnemySpawnConfig(
             BNpcBaseId: BNpcBaseId.UsurperP4,
             NameId: BNpcNameId.Usurper,
             Level: Level,
@@ -144,7 +154,10 @@ public sealed class FruP4DarklitDragonsongJpScenario : IScenario, IScenarioRegio
             Placement: new Placement(state.UsurperOpeningPosition, state.UsurperNorth ? 0f : MathF.PI),
             InitialModeAttributeFlags: 0xFC,
             LayoutId: LayoutId.UsurperP4));
-        oracle = world.SpawnEnemy(new EnemySpawnConfig(
+        // UNVERIFIED: how retail brings her there from where the fight began.
+        if (usurper is not null && ReferenceEquals(usurper, ExistingUsurper))
+            usurper.SetPosition(new Placement(state.UsurperOpeningPosition, state.UsurperNorth ? 0f : MathF.PI));
+        oracle = ExistingOracle is { IsActive: true } existingOracle ? existingOracle : world.SpawnEnemy(new EnemySpawnConfig(
             BNpcBaseId: BNpcBaseId.OracleP4,
             NameId: BNpcNameId.Oracle,
             Level: Level,
@@ -153,7 +166,7 @@ public sealed class FruP4DarklitDragonsongJpScenario : IScenario, IScenarioRegio
             Placement: new Placement(new Vector3(3.54f, 0, 0), MathF.PI / 4),
             LayoutId: LayoutId.OracleP4,
             Appearance: Appearance.Oracle));
-        fragment = world.SpawnEnemy(new EnemySpawnConfig(
+        fragment = ExistingFragment is { IsActive: true } existingFragment ? existingFragment : world.SpawnEnemy(new EnemySpawnConfig(
             BNpcBaseId: BNpcBaseId.FragmentOfFate,
             NameId: BNpcNameId.FragmentOfFate,
             Level: Level,
@@ -211,7 +224,7 @@ public sealed class FruP4DarklitDragonsongJpScenario : IScenario, IScenarioRegio
     {
         if (fragmentBroken || fragment is null || !resolved.NpcHits.Contains(fragment) || FragmentSurvives.Contains(resolved.Action.ActionId)) return;
         fragmentBroken = true;
-        world.Fail($"{Natives.Data.ActionName(resolved.Action.ActionId)} hit the Fragment of Fate");
+        world.ReportMistake($"{Natives.Data.ActionName(resolved.Action.ActionId)} hit the Fragment of Fate", fragment);
     }
 
     private List<SimCharacter> Waters()
@@ -337,7 +350,7 @@ public sealed class FruP4DarklitDragonsongJpScenario : IScenario, IScenarioRegio
 
     private void AkhMorn()
     {
-        CastAkhMorn(usurper, Actions.AkhMornUsurperHit, PartyRole.MainTank);
+        CastAkhMorn(usurper, onTheStageActors ? FruJpActions.AkhMornUsurperHitFirstRound : Actions.AkhMornUsurperHit, PartyRole.MainTank);
         CastAkhMorn(oracle, Actions.AkhMornOracleHit, PartyRole.OffTank);
     }
 

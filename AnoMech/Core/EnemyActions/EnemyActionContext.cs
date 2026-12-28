@@ -16,6 +16,7 @@ public sealed class EnemyActionContext
     private readonly List<(SimStatus Status, float RevealAt)> hiddenStatuses = [];
     private readonly List<(SimCharacter, ushort)> impactRemovals = [];
     private readonly List<(SimCharacter, uint)> numericHits = [];
+    private readonly List<System.Action> beforeRelease = [];
 
     internal EnemyActionContext(EnemyAction action, SimCharacter caster, SimCharacter? target, Placement origin, SimParty party, float releaseDelay)
     {
@@ -50,6 +51,11 @@ public sealed class EnemyActionContext
 
     internal IReadOnlyList<(SimCharacter Who, uint Amount)> NumericHits => numericHits;
 
+    // Run just before this cast's ActionEffect goes out, and never if it is dropped first.
+    internal void BeforeRelease(System.Action run) => beforeRelease.Add(run);
+
+    internal IReadOnlyList<System.Action> BeforeReleaseRuns => beforeRelease;
+
     // Decided now; the character dies to this action after TimingSpec.DamageDelay. The first kill wins.
     public void Kill(SimCharacter who, string? explanation = null)
     {
@@ -60,6 +66,9 @@ public sealed class EnemyActionContext
     }
 
     public bool IsKilled(SimCharacter who) => outcomes.TryGetValue(who, out var outcome) && outcome.Killed;
+
+    // Sent with the ActionEffect; the ledger takes it with the EffectResult at TimingSpec.DamageDelay.
+    internal void SetHp(SimCharacter who, uint hp) => Outcome(who).SetHp = hp;
 
     // The largest hit is the one shown.
     public void ShowDamage(SimCharacter who, uint amount, DamageKind kind)
@@ -84,21 +93,31 @@ public sealed class EnemyActionContext
         Outcome(who).Push ??= new Push(from, distance, speed, delay, knockbackRow);
     }
 
+    // In toward the caster by an Attract row after TimingSpec.DamageDelay, unless the character
+    // died meanwhile; the row goes into the ActionEffect.
+    public void Attract(SimCharacter who, AttractRow row) => Outcome(who).Attract ??= row;
+
     // Shown as a dodge, for one who escaped the action, e.g. by facing a gaze correctly.
     public void Dodge(SimCharacter who) => Outcome(who).Dodged = true;
 
+    // Listed in the ActionEffect with the action's marker alone: no damage, status or EffectResult.
+    public void Mark(SimCharacter who) => Outcome(who).Marked = true;
+
     // Applied now, so effects after this one see it, and shown to the client, from the caster, with
     // the ActionEffect. delayToEffectResult: shown only with the EffectResult at TimingSpec.DamageDelay.
-    // Either way the full duration runs from when it shows. entryParam goes in the ActionEffect's gain entry.
+    // Either way the full duration runs from when it shows. entryParam and entryParam2 go in the ActionEffect's
+    // gain entry as its Param0 and Param2. confirmByFull: a Full EffectResult at TimingSpec.StatusConfirmDelays
+    // writes it to the slot the status list shows it in.
     public void AddStatus(SimCharacter who, ushort statusId, float duration = 0f, int stacks = 1, bool delayToEffectResult = false,
-        byte entryParam = 0)
+        byte entryParam = 0, byte entryParam2 = 0, bool confirmByFull = false)
     {
         var revealAt = delayToEffectResult ? MathF.Max(Action.Timing.DamageDelay, releaseDelay) : releaseDelay;
         var delay = duration > 0f ? revealAt : 0f;
         if (who.AddStatus(statusId, duration + delay, stacks, overrideStacks: false, sourceObject: default, broadcastAddEvent: false, hidden: revealAt > 0f,
                 appliedBy: (Action, Caster)) is not { Slot: >= 0 } status) return;
         status.ShownAsFrom(Caster);
-        Outcome(who).StatusGains.Add((statusId, entryParam));
+        Outcome(who).StatusGains.Add((statusId, entryParam, entryParam2));
+        if (confirmByFull) Outcome(who).FullConfirm = (status, status.Applications);
         if (status.Hidden) hiddenStatuses.Add((status, revealAt));
     }
 
@@ -121,11 +140,15 @@ public sealed class EnemyActionContext
     {
         public SimCharacter Target { get; } = target;
         public (uint Amount, DamageKind Kind)? Damage { get; set; }
+        public uint? SetHp { get; set; }
         public bool Killed { get; set; }
         public bool Dodged { get; set; }
+        public bool Marked { get; set; }
         public string? Explanation { get; set; }
         public Push? Push { get; set; }
-        public List<(ushort StatusId, byte EntryParam)> StatusGains { get; } = [];
+        public AttractRow? Attract { get; set; }
+        public List<(ushort StatusId, byte EntryParam, byte EntryParam2)> StatusGains { get; } = [];
+        public (SimStatus Status, uint Applications)? FullConfirm { get; set; }
     }
 
     internal sealed record Push(System.Numerics.Vector3 From, float Distance, float Speed, float? Delay, uint? KnockbackRow);

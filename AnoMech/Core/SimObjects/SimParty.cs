@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
+using AnoMech.Core.Combat;
 using AnoMech.Core.EnemyActions;
 using AnoMech.Core.Game;
 using AnoMech.Core.Game.Party;
@@ -30,7 +31,8 @@ public sealed class SimParty : ISimObject
     public SimParty()
     {
         Find = new CharacterFind<SimCharacter>(ActiveMembers);
-        LimitBreak = new LimitBreakGauge(() => Player?.ActorControl);
+        // The host's local update is replayed once on each peer's own player.
+        LimitBreak = new LimitBreakGauge(() => Player?.ActorControl, () => world?.Mode != SessionMode.Peer);
     }
 
     public CharacterFind<SimCharacter> Find { get; }
@@ -139,6 +141,34 @@ public sealed class SimParty : ISimObject
 
     // The seats people play: this client's own, and the other players' puppets.
     internal IEnumerable<SimCharacter> Players() => AllMembers().Where(m => m is SimPlayer or SimNetworkPuppet);
+
+    // Each played seat's damage stats for the run, set as it starts; every other seat reads the baseline.
+    private IReadOnlyDictionary<PartyRole, CombatStats> combatStats = new Dictionary<PartyRole, CombatStats>();
+
+    // Its own copy of the usable ones; the run log says what each played seat got.
+    internal void SetCombatStats(IReadOnlyDictionary<PartyRole, CombatStats?> stats)
+    {
+        var usable = new Dictionary<PartyRole, CombatStats>();
+        foreach (var member in Players())
+        {
+            var role = ((ISimPartyMember)member).Role;
+            var given = stats.GetValueOrDefault(role);
+            // An output snapshot it can't use goes on its own; the rates stand.
+            if (given is { Usable: true }) usable[role] = given.Output is null || given.OutputUsable ? given : given with { Output = null };
+            DiagnosticLog.Info($"[SimParty] {role} damage stats: {(given is { Usable: true } ? given
+                : $"{CombatStats.Baseline} ({(given is null ? "no snapshot" : $"rejected {given}")})")}.");
+            DiagnosticLog.Info($"[SimParty] {role} output stats: {(usable.GetValueOrDefault(role)?.Output is { } output ? $"{output} ({given!.Source})"
+                : $"none ({(given?.Output is { } rejected ? $"rejected {rejected} ({given.Source})" : "not in the snapshot")})")}.");
+        }
+        combatStats = usable;
+    }
+
+    internal void ClearCombatStats() => combatStats = new Dictionary<PartyRole, CombatStats>();
+
+    public CombatStats CombatStatsOf(SimCharacter member)
+        => member is SimPlayer or SimNetworkPuppet && combatStats.TryGetValue(((ISimPartyMember)member).Role, out var stats)
+            ? stats
+            : CombatStats.Baseline;
 
     // Slots nothing real presses buttons for: a bot, the local player under DebugBotControl (which
     // drives movement only), or a remote seat a bot plays on its own client.

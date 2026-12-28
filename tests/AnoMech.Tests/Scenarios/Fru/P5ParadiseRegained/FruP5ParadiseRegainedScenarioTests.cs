@@ -1,5 +1,6 @@
 using AnoMech.Core.Game.Party;
 using AnoMech.Scenarios;
+using AnoMech.Scenarios.Fru.P5Pandora;
 using AnoMech.Scenarios.Fru.P5ParadiseRegained;
 using static AnoMech.Core.Game.Party.PartyRole;
 using static AnoMech.Scenarios.Fru.FruConstants;
@@ -26,6 +27,26 @@ public class FruP5ParadiseRegainedScenarioTests
                 o.EastSecond = true;
                 o.DarkFirst = true;
             });
+
+    // Pandora's second round: Polarizing Strikes begins sooner after the towers, and the JP strat's
+    // bots still leave the third tower only after its snapshot, on every roll of the three.
+    [Test, Combinatorial]
+    public void TheBotsClearTheSecondRoundsEarlierPolarizingOnEveryRoll(
+        [Values(0, 1, 2)] int rotation, [Values(false, true)] bool eastSecond, [Values(false, true)] bool darkFirst)
+    {
+        var run = ScenarioRun.Execute(typeof(FruP5ParadiseRegainedJpScenario), 0, rotation, new ScenarioRunOptions
+        {
+            Overrides = o =>
+            {
+                var roll = (FruP5ParadiseRegainedStateOverrides)o;
+                roll.Rotation = rotation;
+                roll.EastSecond = eastSecond;
+                roll.DarkFirst = darkFirst;
+                roll.PolarizingEarlier = FruP5PandoraScenario.SecondPolarizingEarlier;
+            },
+        });
+        Assert.That(run.Passed, Is.True, run.ToString);
+    }
 
     [TestCase(ShieldHealer, 15.5f, 3f, 12f)]
     [TestCase(CasterDps, 19f, 6f, -10f)]

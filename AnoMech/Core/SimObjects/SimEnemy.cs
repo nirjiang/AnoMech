@@ -344,6 +344,11 @@ public sealed class SimEnemy : SimNpc
         if (actions.CancelCast(reason)) world.HelperCastCancelled(this);
     }
 
+    internal void CancelForPhaseChange()
+    {
+        if (actions.CancelCast(CastCancelReason.Cancelled, includePendingRelease: true)) world.HelperCastCancelled(this);
+    }
+
     public override bool AnimationLock => Casting.IsBusy || actions.AwaitingRelease;
 
     // Seconds until AnimationLock ends; infinite while the bar is up or the ActionEffect pending.

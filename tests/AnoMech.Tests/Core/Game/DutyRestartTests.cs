@@ -487,6 +487,14 @@ public class DutyRestartTests
             Assert.That(duty.Game.World.Combat, Is.Null);
             Assert.That(duty.Game.LastRun!.Issues.Any(i => i.Description.Contains("Restart failed")), Is.True);
         });
+        var lines = ((TraceLog)(object)Plugin.Log).Lines.ToList();
+        Assert.Multiple(() =>
+        {
+            Assert.That(lines.Where(line => line.Contains("] result at ")).ToList(), Has.Count.EqualTo(1).And.All.Contains("wiped: you died, restarting"));
+            Assert.That(lines.FindIndex(line => line.Contains("] restart failed: ")),
+                Is.GreaterThan(lines.FindIndex(line => line.Contains("] result at "))), "told apart from the wipe it follows");
+            Assert.That(lines.Count(line => line.Contains("] start: ")), Is.EqualTo(1));
+        });
     }
 
     [Test]
@@ -527,10 +535,18 @@ public class DutyRestartTests
         duty.Game.GodMode = true;
         duty.Game.World.Events.Advance(300f);
         duty.RunFor(6f);
+        // What really happened: the deaths it spared, and the failure, never a wipe.
+        var lines = ((TraceLog)(object)Plugin.Log).Lines;
         Assert.Multiple(() =>
         {
             Assert.That(duty.Game.Status, Is.EqualTo(SessionStatus.Frozen));
             Assert.That(duty.Starts, Is.EqualTo(1));
+            Assert.That(lines.Where(line => line.Contains("[Game] Kill:")).ToList(), Is.Not.Empty.And.All.Contains("(godmode: not applied)"));
+            // The failure's own issue is counted, beside the spared deaths before it.
+            Assert.That(lines.Single(line => line.Contains("] result at ")),
+                Does.Contain($"; {duty.Game.LastRun!.Issues.ToList().FindIndex(issue => !issue.Description.Contains(" died: ")) + 1} issue(s)"));
+            Assert.That(lines.Where(line => line.Contains("] result at ")).ToList(), Has.Count.EqualTo(1)
+                .And.All.Contains(": failed: ").And.All.Contains("godmode on: deaths were reported, not applied.").And.None.Contains("wiped"));
         });
     }
 
@@ -615,6 +631,7 @@ public class DutyRestartTests
 
         public void EndSpeedBuffs() => inner.EndSpeedBuffs();
         public bool Enter(uint territoryId, Vector3 playerSpawn) => inner.Enter(territoryId, playerSpawn);
+        public AnoMech.Core.Combat.CombatStats? SyncedCombatStats() => inner.SyncedCombatStats();
         public void Revert() => inner.Revert();
         public void ApplyWeather(byte weatherId) => inner.ApplyWeather(weatherId);
         public void SetWeather(byte weatherId, float transition = 0.5f) => inner.SetWeather(weatherId, transition);

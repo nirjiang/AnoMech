@@ -82,11 +82,16 @@ internal sealed class FakeBattleChara(FakeBattleCharas owner, int slot) : IBattl
     }
 
     private static uint nextSequence;
+    internal ActionEffectData? LastLocalActionEffect { get; private set; }
+    internal (uint Sequence, byte TargetIndex, uint Health)? LastEffectResult { get; private set; }
 
-    // The client pushes its own player from a knockback entry the moment it applies it.
+    // The client pushes its own player from a knockback entry, and draws it in from an attract entry,
+    // the moment it applies it.
     public uint ReceiveActionEffect(ActionEffectData effect)
     {
         var sequence = ++nextSequence;
+        if (slot < 0) LastLocalActionEffect = effect;
+        owner.ActionEffects.Add((EntityId, sequence, effect));
         var hits = (effect.Targets ?? []).Select(t => owner.Find(Id(t.Id))?.Name ?? Id(t.Id).ToString("X8")).ToList();
         // The replay's ability x/z is the caster's position, not the packet's.
         Record("ability", effect.ActionId.ToString(), ActionName(effect.ActionId), Id(effect.AnimationTarget),
@@ -98,6 +103,8 @@ internal sealed class FakeBattleChara(FakeBattleCharas owner, int slot) : IBattl
                 // Raw damage entry Param1 (attack type | element << 4); the comparer names them.
                 ["damage_type"] = string.Join("/", Entries(effect, 0x03, 0x05, 0x06).Select(e => $"0x{e.Param1:X}").Distinct()),
                 ["knockback"] = string.Join("/", Entries(effect, KnockbackEffectType).Select(e => e.Value.ToString()).Distinct()),
+                // Not a replay column: each damage entry's amount and flags (Param0).
+                ["damage"] = string.Join("/", Entries(effect, 0x03).Select(e => $"{e.Value}:0x{e.Param0:X}")),
                 // Not a replay column: the hits by entity id, for comparing two clients' rows.
                 ["targets"] = string.Join(" ", (effect.Targets ?? []).Select(t => Id(t.Id).ToString("X8"))),
             });
@@ -108,10 +115,17 @@ internal sealed class FakeBattleChara(FakeBattleCharas owner, int slot) : IBattl
                     foreach (var entry in target.Effects ?? [])
                         if (entry.Type == KnockbackEffectType && KnockbackHeading(entry.Value, caster, owner.Player) is { } push)
                             owner.Player.StartPush(push.Heading, push.Row.Distance, push.Row.Distance / push.Row.Speed);
+                        else if (entry.Type == AttractEffectType && Natives.Data.Attract(entry.Value) is { } row
+                                 && row.DrawnTo(owner.Player.Position, owner.Player.HitboxRadius, caster.Position, caster.HitboxRadius) is { } to)
+                        {
+                            var offset = to - owner.Player.Position;
+                            owner.Player.StartPush(MathF.Atan2(offset.X, offset.Z), offset.Length(), offset.Length() / row.Speed);
+                        }
         return sequence;
     }
 
     private const byte KnockbackEffectType = 0x1F;
+    private const byte AttractEffectType = 0x20;
 
     private static IEnumerable<ActionEffectEntry> Entries(ActionEffectData effect, params byte[] types)
         => (effect.Targets ?? []).SelectMany(t => t.Effects ?? []).Where(e => types.Contains(e.Type));
@@ -131,8 +145,15 @@ internal sealed class FakeBattleChara(FakeBattleCharas owner, int slot) : IBattl
         return heading is { } h ? (h, row) : null;
     }
 
-    public void ReceiveEffectResult(uint globalSequence, byte targetIndex, uint health)
+    public void ReceiveEffectResult(uint globalSequence, byte targetIndex, uint health, uint effectTargetEntityId = 0, byte? clearedStatusSlot = null,
+        StatusSlot? fullStatus = null)
     {
+        if (fullStatus is { } status && clearedStatusSlot is { } slot)
+            owner.FullStatuses.Add((EntityId, globalSequence, targetIndex, slot, status, owner.Timeline.Clock()));
+        LastEffectResult = (globalSequence, targetIndex, health);
+        // As EffectResultBasic carries it: this character's HP, the entity its payload names; a Full one's cleared slot.
+        owner.EffectResults.Add((EntityId, globalSequence, targetIndex, health, effectTargetEntityId == 0 ? EntityId : effectTargetEntityId,
+            clearedStatusSlot));
         if (EntityId >> 28 == 1 && owner.TakeEffect(globalSequence) is { } effect)
             owner.Timeline.Add("impact", effect.Caster, owner.Find(effect.Caster)?.Name ?? "", effect.ActionId.ToString(),
                 ActionName(effect.ActionId), EntityId, Name);

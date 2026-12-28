@@ -1,5 +1,6 @@
 using System;
 using System.Diagnostics;
+using System.Numerics;
 using System.Threading;
 using System.Threading.Tasks;
 using AnoMech.Core;
@@ -10,8 +11,10 @@ using AnoMech.Core.Native.Implementations.Pointers;
 using AnoMech.Core.Native.Interfaces;
 using AnoMech.Multiplayer;
 using AnoMech.Windows;
+using Dalamud.Bindings.ImGui;
 using Dalamud.Game.Command;
 using Dalamud.Game.DutyState;
+using Dalamud.Interface.Utility;
 using Dalamud.Interface.Windowing;
 using Dalamud.IoC;
 using Dalamud.Plugin;
@@ -93,6 +96,7 @@ public sealed class Plugin : IAsyncDalamudPlugin
             windowSystem.AddWindow(MainWindow.PartyPanel);
             FailureBanner = new FailureBanner();
             windowSystem.AddWindow(FailureBanner);
+            windowSystem.AddWindow(new RaiseOfferWindow());
 #if DEBUG
             DamageDebugWindow = new DamageDebugWindow(this);
             windowSystem.AddWindow(DamageDebugWindow);
@@ -112,6 +116,7 @@ public sealed class Plugin : IAsyncDalamudPlugin
             commandsRegistered = true;
 
             PluginInterface.UiBuilder.Draw += windowSystem.Draw;
+            PluginInterface.UiBuilder.Draw += DrawPracticeIssues;
             Framework.Update += OnFrameworkUpdate;
 
             PluginInterface.UiBuilder.OpenConfigUi += ToggleConfigUi;
@@ -213,6 +218,7 @@ public sealed class Plugin : IAsyncDalamudPlugin
     private void DisposeSubsystems()
     {
         PluginInterface.UiBuilder.Draw -= windowSystem.Draw;
+        PluginInterface.UiBuilder.Draw -= DrawPracticeIssues;
         Framework.Update -= OnFrameworkUpdate;
         PluginInterface.UiBuilder.OpenConfigUi -= ToggleConfigUi;
         PluginInterface.UiBuilder.OpenMainUi -= ToggleMainUi;
@@ -269,12 +275,42 @@ public sealed class Plugin : IAsyncDalamudPlugin
             // selected whether or not its window is open.
             if (Multiplayer.SessionCode != null)
             {
-                Multiplayer.PublishSelectedScenario(MainWindow.SelectedScenario);
+                Multiplayer.PublishSelectedScenario(MainWindow.Selection);
                 Multiplayer.PublishScenarioSettings(MainWindow.SelectedScenario);
             }
             Multiplayer.Tick(fw->FrameDeltaTime);
         }
         catch (Exception e) { DiagnosticLog.Warn($"[Plugin] Multiplayer.Tick threw: {e}"); }
+    }
+
+    private static readonly Vector4 PlayerIssueColor = new(1f, 0.8f, 0.3f, 1f);
+    private int practiceIssuesShown;
+
+    private void DrawPracticeIssues()
+    {
+        if (!Game.ShowPracticeIssues)
+        {
+            practiceIssuesShown = 0;
+            return;
+        }
+        ImGui.SetNextWindowSize(new Vector2(360, 200) * ImGuiHelpers.GlobalScale, ImGuiCond.FirstUseEver);
+        var issues = Game.PracticeIssues;
+        var open = true;
+        if (ImGui.Begin("Practice issues###AnoMechPracticeIssues", ref open))
+        {
+            ImGui.PushTextWrapPos(0f);
+            for (var i = 0; i < issues.Count; i++)
+            {
+                var line = $"{issues[i].Time:F2}s  {issues[i].Description}";
+                if (issues[i].IsPlayer) ImGui.TextColored(PlayerIssueColor, line);
+                else ImGui.TextUnformatted(line);
+            }
+            ImGui.PopTextWrapPos();
+            if (issues.Count > practiceIssuesShown) ImGui.SetScrollHereY(1f);
+            practiceIssuesShown = issues.Count;
+        }
+        ImGui.End();
+        if (!open) Game.DismissPracticeIssues();
     }
 
     private void OnTerritoryChanged(uint territory)

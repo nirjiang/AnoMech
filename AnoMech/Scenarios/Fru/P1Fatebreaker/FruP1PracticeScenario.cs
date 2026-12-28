@@ -31,6 +31,7 @@ public abstract class FruP1PracticeScenario : IDutyScenario
     public IReadOnlyList<IScenarioAi> AiStrats => fight.AiStrats;
     public object SettingsOverrides => fight.SettingsOverrides;
     public bool VictoryReached => fight.VictoryReached;
+    public bool IsCheckpointPractice => true;
 
     public void DrawSettings() => fight.DrawSettings();
     public void Run(SimWorld world, int? selectedAi) => fight.Run(world, selectedAi);

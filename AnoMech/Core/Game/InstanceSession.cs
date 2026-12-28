@@ -116,11 +116,14 @@ public sealed class InstanceSession
     // after a long fall (2.45s in) left the client unable to fall or act again. Retail's own
     // placement (ActorSetPos type 25 or 5) starts a client load, and with it the zone guard's trip
     // and a desync with the real server ("too far" after leaving).
-    public bool CatchFall()
+    internal bool CatchFall(out Vector3 position)
     {
+        position = default;
         if (fallCloseIn >= 0f) return false;
         var lp = Natives.BattleCharas.LocalPlayer;
-        if (!lp.Exists || world.Coordinates.ToLocal(lp.Position).Y >= FallFloor) return false;
+        if (!lp.Exists) return false;
+        position = world.Coordinates.ToLocal(lp.Position);
+        if (position.Y >= FallFloor) return false;
         playerControl.FellOutOfArena();
         lp.SetPos(world.Coordinates.ToGlobal(Vector3.Zero), lp.Rotation);
         fallCloseIn = FallCloseDelay;

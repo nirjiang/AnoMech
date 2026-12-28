@@ -36,7 +36,7 @@ _✅ works · ⚠️ partial · ❌ not simulated · ➖ nothing to simulate (pu
 | Double Check | 36979 | ➖ | |
 | Checkmate | 36980 | ➖ | |
 | Excavator | 36981 | ✅ | Battery +20; consumes Excavator Ready. |
-| Full Metal Field | 36982 | ⚠️ | Consumes Full Metal Machinist correctly, but any-WS clear also wrongly consumes Reassembled. |
+| Full Metal Field | 36982 | ✅ | Consumes Full Metal Machinist and preserves Reassembled. Preservation follows the simulator's current rule and awaits a native overlap sample. |
 
 ## Traits
 All potency or native button-swaps → ➖.
@@ -47,5 +47,4 @@ Leg Graze, Second Wind, Foot Graze, Peloton, Head Graze, Arm's Length — all �
 ## Not simulated
 - **Flamethrower channel status (1205)** not applied — cosmetic channel buff icon.
 - **Hypercharge over-drains Heat.** `ApplyCost` subtracts 50 Heat every cast; when Hypercharged (3864) is active the real cost is 0.
-- **Full Metal Field clears Reassembled.** `StatusClearedOnAction[851] = AnyWeaponskill()` matches FMF (36982), but FMF is not affected by Reassemble and shouldn't consume it.
 - **Automaton Queen / Rook pet** not modelled (out of scope — damage entity). Player-side Battery spend via `CostGauges[62]` is handled; the pet, its `SummonTimeRemaining` timer, and `LastSummonBatteryPower` scaling are not.

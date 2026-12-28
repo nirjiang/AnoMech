@@ -51,6 +51,7 @@ public sealed class FruP4CrystallizeTimeJpScenario : IScenario, IScenarioRegionV
     private FruP4CrystallizeTimeState state = null!;
     private IScenarioAi<FruP4CrystallizeTimeState>? ai;
     private SimEnemy? usurper, oracle, fragment;
+    private bool fragmentBroken;
     private readonly SimEnemy?[] hourglasses = new SimEnemy?[6];
     private readonly SimEnemy?[] dragons = new SimEnemy?[2];
     private readonly int[] dragonCatches = new int[2];
@@ -58,11 +59,20 @@ public sealed class FruP4CrystallizeTimeJpScenario : IScenario, IScenarioRegionV
     private readonly PartyRole?[] lastCatcher = new PartyRole?[2];
     private readonly List<SimTether> speedTethers = [];
     private readonly Dictionary<PartyRole, (float DroppedAt, SimEventObject? Visual)> puddles = new();
-    private readonly Dictionary<PartyRole, Vector3> returns = new();
+    private readonly Dictionary<PartyRole, (Vector3 Position, int Deaths)> returns = new();
+
+    // What an earlier part of the same fight already has on the field, the visions among them; this
+    // run spawns none of them.
+    internal SimEnemy? ExistingUsurper { get; set; }
+    internal SimEnemy? ExistingOracle { get; set; }
+    internal SimEnemy? ExistingFragment { get; set; }
+    // The full P4 stage's run, on all three of them: the one the numeric Akh Morn hit is for.
+    private bool onTheStageActors;
 
     public void Run(SimWorld worldParam, int? selectedAi)
     {
         world = worldParam;
+        fragmentBroken = false;
         state = new FruP4CrystallizeTimeState(world.Rng, world.Party.PlayerRole, settingsWindow.Overrides);
         Array.Clear(dragons);
         Array.Clear(dragonCatches);
@@ -168,6 +178,16 @@ public sealed class FruP4CrystallizeTimeJpScenario : IScenario, IScenarioRegionV
     // TODO: the Fragment's HP bar empties when it's hit; a spawned enemy's HP can't be set.
     private void SpawnActors()
     {
+        onTheStageActors = false;
+        if (ExistingUsurper is { IsActive: true } && ExistingOracle is { IsActive: true } && ExistingFragment is { IsActive: true })
+        {
+            onTheStageActors = true;
+            (usurper, oracle, fragment) = (ExistingUsurper, ExistingOracle, ExistingFragment);
+            // UNVERIFIED: how retail brings them there from Morn Afah.
+            usurper.SetPosition(new Placement(new Vector3(0, 0, 5), 0f));
+            oracle.SetPosition(new Placement(Vector3.Zero, MathF.PI));
+            return;
+        }
         usurper = world.SpawnEnemy(new EnemySpawnConfig(
             BNpcBaseId: BNpcBaseId.UsurperP4,
             NameId: BNpcNameId.Usurper,
@@ -304,7 +324,12 @@ public sealed class FruP4CrystallizeTimeJpScenario : IScenario, IScenarioRegionV
     private void BreakFragmentOnAvoidableHit(ActionResolved resolved)
     {
         if (fragment is null || !resolved.NpcHits.Contains(fragment) || FragmentSurvives.Contains(resolved.Action.ActionId)) return;
-        world.Fail($"{Natives.Data.ActionName(resolved.Action.ActionId)} hit the Fragment of Fate");
+        if (Plugin.Game.KeepGoing)
+        {
+            if (fragmentBroken) return;
+            fragmentBroken = true;
+        }
+        world.ReportMistake($"{Natives.Data.ActionName(resolved.Action.ActionId)} hit the Fragment of Fate", fragment);
     }
 
     private void CastOnHolders(CrystallizeDebuff debuff, EnemyAction action)
@@ -379,7 +404,7 @@ public sealed class FruP4CrystallizeTimeJpScenario : IScenario, IScenarioRegionV
         foreach (var member in world.Party.ActiveMembers().ToList())
         {
             if (member is not ISimPartyMember slot) continue;
-            returns[slot.Role] = member.Position;
+            returns[slot.Role] = (member.Position, member.Deaths);
             member.AddStatus(StatusId.Return, StunAt - ReturnSavedAt);
             world.PlaceGroundVfx(VfxId.ReturnMarker, member.Position);
         }
@@ -396,8 +421,8 @@ public sealed class FruP4CrystallizeTimeJpScenario : IScenario, IScenarioRegionV
 
     private void Rewind()
     {
-        foreach (var (role, position) in returns)
-            if (world.Party.Get(role) is { } member && member.IsAlive())
+        foreach (var (role, (position, deaths)) in returns)
+            if (world.Party.Get(role) is { } member && member.IsAlive() && member.Deaths == deaths)
                 member.CarryTo(position, TimelineId.Rewind);
     }
 
@@ -406,7 +431,7 @@ public sealed class FruP4CrystallizeTimeJpScenario : IScenario, IScenarioRegionV
         if (world.Party.Get(PartyRole.MainTank) is { } mainTank && mainTank.IsAlive())
             usurper?.CastFromHelper(Actions.AkhMornUsurperHit, mainTank, at: mainTank.Placement());
         if (world.Party.Get(PartyRole.OffTank) is { } offTank && offTank.IsAlive())
-            oracle?.CastFromHelper(Actions.AkhMornOracleHit, offTank, at: offTank.Placement());
+            oracle?.CastFromHelper(onTheStageActors ? FruJpActions.AkhMornOracleHitSecondRound : Actions.AkhMornOracleHit, offTank, at: offTank.Placement());
     }
 
     private void SpawnDragons()

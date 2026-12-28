@@ -33,6 +33,7 @@ public sealed class FruP4DarklitDragonsongJpState
     public PartyRole SpiritTakerTarget { get; }
     public bool EastWing { get; }
     public bool UsurperNorth { get; }
+    public PartyRole? SomberDanceTank { get; }
     public Vector3 UsurperOpeningPosition => new(0, 0, UsurperNorth ? -12f : 12f);
 
     public FruP4DarklitDragonsongJpState(Rng rng, FruP4DarklitDragonsongJpStateOverrides overrides)
@@ -59,6 +60,7 @@ public sealed class FruP4DarklitDragonsongJpState
         if (shape == 2) (lineup[1], lineup[3]) = (lineup[3], lineup[1]);
         LineupOrder = lineup;
         UsurperNorth = overrides.UsurperNorth ?? rng.NextBool();
+        SomberDanceTank = overrides.SomberDanceTank;
     }
 
     public PartyRole TetherWater => LineupOrder[TetherWaterIndex];

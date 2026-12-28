@@ -48,30 +48,10 @@ public sealed class FruP4CrystallizeTimeJpAi : IScenarioAi<FruP4CrystallizeTimeS
         moveOrders.Clear();
         AssignSidesByPriority();
 
-        world.Events.Add(15.5f, () => FollowRoute(state.SlowNorthwest ? PRE_HG_1_NW : PRE_HG_1_NE, arriveBy: 22.7f));
-        world.Events.Add(23.3f, () => FollowRoute(state.SlowNorthwest ? POST_HG_1_NW : POST_HG_1_NE, arriveBy: 25.9f));
+        world.Events.Add(DebuffsAt, AnnouncePuddles);
+        foreach (var (at, route, arriveBy) in Routes())
+            world.Events.Add(at, () => FollowRoute(route, arriveBy));
         world.Events.Add(25.9f, RememberWhoAeroKnocksBack);
-        world.Events.Add(26f, () => FollowRoute(PUDDLE_DODGE));
-        world.Events.Add(26.7f, () => FollowRoute(state.SlowNorthwest ? POST_KB_NW : POST_KB_NE, arriveBy: 28.2f));
-        world.Events.Add(28.5f, () => FollowRoute(state.SlowNorthwest ? POST_HG_2_NW : POST_HG_2_NE, arriveBy: 28.8f));
-        world.Events.Add(29.8f, () => FollowRoute(state.East ? POST_UD_E : POST_UD_W, arriveBy: 31.5f));
-        world.Events.Add(31.5f, () => FollowRoute(state.East ? POST_EARLY_SOAK_E : POST_EARLY_SOAK_W, arriveBy: 32f));
-        world.Events.Add(33.6f, () => FollowRoute(state.East ? POST_HG_3_E : POST_HG_3_W, arriveBy: 34.1f));
-        world.Events.Add(34.6f, () => FollowRoute(state.East ? POST_EXA_2_E : POST_EXA_2_W, arriveBy: 36.1f));
-        world.Events.Add(36.5f, () => FollowRoute(state.Corner switch
-        {
-            CrystallizeCorner.NW => POST_EXA_3_NW,
-            CrystallizeCorner.NE => POST_EXA_3_NE,
-            CrystallizeCorner.SE => POST_EXA_3_SE,
-            _ => POST_EXA_3_SW,
-        }, arriveBy: 38.1f));
-        world.Events.Add(38.9f, () => FollowRoute(state.Corner switch
-        {
-            CrystallizeCorner.NW => POST_EXA_4_NW,
-            CrystallizeCorner.NE => POST_EXA_4_NE,
-            CrystallizeCorner.SE => POST_EXA_4_SE,
-            _ => POST_EXA_4_SW,
-        }, arriveBy: 40.5f));
         world.Events.Add(StopCleansingAt, () => MoveEveryBot(RewindSpot, arriveBy: 42.5f));
         world.Events.Add(44.85f, SpreadForSpiritTaker);
         world.Events.Add(49.8f, UseKnockbackImmunity);
@@ -106,6 +86,78 @@ public sealed class FruP4CrystallizeTimeJpAi : IScenarioAi<FruP4CrystallizeTimeS
     }
 
     private bool IsWestOfPair(PartyRole role) => Priority.First(r => state.Debuff(r) == state.Debuff(role)) == role;
+
+    // The routes the bots follow, in order: when they set off, and when they must be there by.
+    private (float At, IReadOnlyDictionary<CrystallizeTimeAssignment, CrystallizeTimeDestination> Route, float? ArriveBy)[] Routes() =>
+    [
+        (15.5f, state.SlowNorthwest ? PRE_HG_1_NW : PRE_HG_1_NE, 22.7f),
+        (23.3f, state.SlowNorthwest ? POST_HG_1_NW : POST_HG_1_NE, 25.9f),
+        (26f, PUDDLE_DODGE, null),
+        (26.7f, state.SlowNorthwest ? POST_KB_NW : POST_KB_NE, 28.2f),
+        (28.5f, state.SlowNorthwest ? POST_HG_2_NW : POST_HG_2_NE, 28.8f),
+        (29.8f, state.East ? POST_UD_E : POST_UD_W, 31.5f),
+        (31.5f, state.East ? POST_EARLY_SOAK_E : POST_EARLY_SOAK_W, 32f),
+        (33.6f, state.East ? POST_HG_3_E : POST_HG_3_W, 34.1f),
+        (34.6f, state.East ? POST_EXA_2_E : POST_EXA_2_W, 36.1f),
+        (36.5f, state.Corner switch
+        {
+            CrystallizeCorner.NW => POST_EXA_3_NW,
+            CrystallizeCorner.NE => POST_EXA_3_NE,
+            CrystallizeCorner.SE => POST_EXA_3_SE,
+            _ => POST_EXA_3_SW,
+        }, 38.1f),
+        (38.9f, state.Corner switch
+        {
+            CrystallizeCorner.NW => POST_EXA_4_NW,
+            CrystallizeCorner.NE => POST_EXA_4_NE,
+            CrystallizeCorner.SE => POST_EXA_4_SE,
+            _ => POST_EXA_4_SW,
+        }, 40.5f),
+    ];
+
+    // Shown before the fight: the strat decides every blue's puddle, so the party is told the rule.
+    public static IReadOnlyList<string> AssignmentPolicy =>
+    [
+        "P4 Crystallize Time (JP): fixed assignment, no markers. Red pairs split by priority "
+        + string.Join(" > ", Priority.Select(RoleLabel)) + ", the earlier one west.",
+        "JP labels vs the party panel: ST = OT, D1 = M1, D2 = M2, D3 = R1, D4 = R2.",
+        "Each blue cleanses in the head puddle of the red player the strat routes it to; the four pairs are announced as the debuffs go out. Step in yourself.",
+    ];
+
+    // Who takes whose head's puddle, in the order the routes send them, read off those same routes.
+    private void AnnouncePuddles()
+    {
+        foreach (var (blue, destination) in Routes().SelectMany(r => r.Route).Where(d => d.Value.Puddle is not null).DistinctBy(d => d.Key))
+        {
+            var source = destination.Puddle!.Value;
+            world.Announce($"Crystallize Time (JP fixed): {Describe(blue)} {RoleLabel(RoleOf(blue))} takes the head puddle of {Describe(source)} {RoleLabel(RoleOf(source))}");
+        }
+    }
+
+    private static string Describe(CrystallizeTimeAssignment assignment) => assignment switch
+    {
+        CrystallizeTimeAssignment.AeroWest => "Red Aero West",
+        CrystallizeTimeAssignment.AeroEast => "Red Aero East",
+        CrystallizeTimeAssignment.IceWest => "Red Ice West",
+        CrystallizeTimeAssignment.IceEast => "Red Ice East",
+        CrystallizeTimeAssignment.Eruption => "Blue Fire",
+        CrystallizeTimeAssignment.Ice => "Blue Ice",
+        CrystallizeTimeAssignment.Darkness => "Blue Dark",
+        _ => "Blue Water",
+    };
+
+    // The JP party labels the room and the strat's priority use.
+    private static string RoleLabel(PartyRole role) => role switch
+    {
+        PartyRole.MainTank => "MT",
+        PartyRole.OffTank => "ST",
+        PartyRole.RegenHealer => "H1",
+        PartyRole.ShieldHealer => "H2",
+        PartyRole.MeleeDpsA => "D1",
+        PartyRole.MeleeDpsB => "D2",
+        PartyRole.PhysRangedDps => "D3",
+        _ => "D4",
+    };
 
     private PartyRole RoleOf(CrystallizeTimeAssignment assignment) => assignments.First(a => a.Value == assignment).Key;
 

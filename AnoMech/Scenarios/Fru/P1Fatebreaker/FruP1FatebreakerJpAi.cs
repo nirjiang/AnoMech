@@ -27,8 +27,9 @@ public sealed class FruP1FatebreakerJpAi : IScenarioAi<FruP1FatebreakerState>
     private const float HeavensLaneZ = 11.5f;
     private const float BoundLaneZ = 5.4f;
     private const float BeforeFireLineX = 6f;
-    private const float BeforeKnockbackX = 3.2f;
-    private const float BoundStackX = 11.5f;
+    private const float BeforeKnockbackX = 0.6f;
+    private const float HaloGapZ = 4.3f;
+    private const float BoundStackInward = 4f;
     private const float FaithFrontX = 5.5f;
     private const float FaithBackX = 7.5f;
     private const float FaithFireFlexX = 8f;
@@ -133,8 +134,9 @@ public sealed class FruP1FatebreakerJpAi : IScenarioAi<FruP1FatebreakerState>
     {
         ai.Move(62.43f, () => ByRole(role => NearestLaneClearOfTheLightning(world, role)), jitter: 0f);
         ai.Move(66.47f, () => ByRole(role => InBoundLane(role, BeforeFireLineX)), jitter: 0f);
-        ai.Move(70.65f, () => ByRole(role => InBoundLane(role, BeforeKnockbackX)), jitter: 0f);
-        ai.Move(74.76f, () => ByRole(role => InBoundLane(role, BoundStackX)), jitter: 0f);
+        ai.Move(70.65f, () => ByRole(role => InBoundLane(role, BeforeKnockbackX, HaloGapZ)), jitter: 0f);
+        ai.Move(73.25f, () => ByRole(role => InBoundLane(role, 0f, HaloGapZ)), jitter: 0f);
+        ai.Move(75.4f, () => ByRole(role => InsideBoundHolder(world, role)), jitter: 0f);
         ai.Move(79.74f, () => ByRole(Uptime), jitter: 0f);
     }
 
@@ -280,8 +282,16 @@ public sealed class FruP1FatebreakerJpAi : IScenarioAi<FruP1FatebreakerState>
             ? new Vector3(member.Position.X, 0f, member.Position.Z < 0f ? -HeavensLaneZ : HeavensLaneZ)
             : null;
 
-    private Vector3 InBoundLane(PartyRole role, float x)
-        => new(state.SafeSideX * x, 0f, IsInNorthBoundLane(role) ? -BoundLaneZ : BoundLaneZ);
+    private Vector3 InBoundLane(PartyRole role, float x, float z = BoundLaneZ)
+        => new(state.SafeSideX * x, 0f, IsInNorthBoundLane(role) ? -z : z);
+
+    private Vector3? InsideBoundHolder(SimWorld world, PartyRole role)
+    {
+        var holder = state.BoundTargets.First(target => IsInNorthBoundLane(target) == IsInNorthBoundLane(role));
+        if (holder == role || world.Party.Get(holder) is not { } member || !member.IsAlive()) return null;
+        var side = state.SafeSideX;
+        return new Vector3(side * MathF.Max(side * member.Position.X - BoundStackInward, 0f), 0f, member.Position.Z);
+    }
 
     private bool IsInNorthBoundLane(PartyRole role)
     {

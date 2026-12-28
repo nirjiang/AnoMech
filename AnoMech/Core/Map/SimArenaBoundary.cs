@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System.Numerics;
 using AnoMech.Core.SimObjects;
 
@@ -14,6 +15,7 @@ internal sealed class SimArenaBoundary : ISimObject
     private readonly SimParty party;
     private readonly float radiusSq;
     private readonly string cause;
+    private readonly HashSet<SimCharacter> outside = [];
 
     public bool IsAlive => true;
     public bool IsActive => true;
@@ -34,7 +36,12 @@ internal sealed class SimArenaBoundary : ISimObject
         // Member positions are scenario-local; the boundary is centered on local zero.
         foreach (var member in party.ActiveMembers())
         {
-            if (!IsOutside(member.Position)) continue;
+            if (!IsOutside(member.Position))
+            {
+                outside.Remove(member);
+                continue;
+            }
+            if (Plugin.Game.KeepGoing && !outside.Add(member)) continue;
             member.Die(SimCharacterDeathExtensions.Environment, cause);
         }
     }

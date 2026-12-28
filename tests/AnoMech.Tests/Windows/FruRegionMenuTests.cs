@@ -3,8 +3,15 @@ using AnoMech.Core.SimObjects;
 using AnoMech.Scenarios;
 using AnoMech.Scenarios.Fru;
 using AnoMech.Scenarios.Fru.P1Fatebreaker;
+using AnoMech.Scenarios.Fru.P1ToP2;
+using AnoMech.Scenarios.Fru.P1ToP3;
+using AnoMech.Scenarios.Fru.P1ToP5;
+using AnoMech.Scenarios.Fru.P2Usurper;
+using AnoMech.Scenarios.Fru.P3Oracle;
 using AnoMech.Scenarios.Fru.P4DarklitDragonsong;
+using AnoMech.Scenarios.Fru.P4UsurperAndOracle;
 using AnoMech.Scenarios.Fru.P5CombatPreview;
+using AnoMech.Scenarios.Fru.P5Pandora;
 using AnoMech.Windows;
 using static AnoMech.Scenarios.Fru.FruConstants;
 
@@ -51,18 +58,33 @@ public class FruRegionMenuTests
     }
 
     [Test]
-    public void TheCombatPreviewIsOneMoreButtonOnP5Only()
+    public void FruGroupsShowEachPrimaryOnceInFightOrder()
     {
         var catalog = ScenarioCatalog.Create();
         var menu = new ScenarioRegionMenu(catalog);
-        var preview = catalog.Scenarios.OfType<FruP5CombatPreviewScenario>().Cast<IDutyScenario>().Single();
-        Assert.That(preview.Name, Does.Contain("preview").And.Contain("experimental"));
-        Assert.That(preview.Phase, Is.SameAs(FruZone.P5));
-        Assert.That(preview.SupportsMultiplayer, Is.False);
-        Assert.That(preview, Is.Not.InstanceOf<IScenarioRegionVariant>());
-        Assert.That(menu.ScenariosOf(FruZone.P5).Count(scenario => ReferenceEquals(scenario, preview)), Is.EqualTo(1));
-        foreach (var phase in catalog.PhasesOf(FruZone.Instance).Where(phase => phase != FruZone.P5 && phase != FruZone.P1))
-            Assert.That(menu.ScenariosOf(phase), Has.None.InstanceOf<IDutyScenario>());
+        var groups = FruMenuGroup.Create(catalog);
+        Assert.That(groups.Select(g => g.Name + " | " + string.Join(" | ", g.Entries.Select(e => e.Label))), Is.EqualTo(new[]
+        {
+            "P1 Fatebreaker | Full phase | Cyclonic Break (Boss) | Utopian Sky | Turn of the Heavens | Fall of Faith | Burnt Strike / Explosion",
+            "P2 Usurper of Frost | Full phase | Diamond Dust | Light Rampant | Ice Veil checkpoint",
+            "P3 Oracle of Darkness | Full phase | Ultimate Relativity | Apocalypse",
+            "P4 Usurper & Oracle | Full phase | Darklit Dragonsong | Crystallize Time",
+            "P5 Pandora | Full phase | Fulgent Blade | Paradise Regained",
+            "Multi-phase | P1 to P2 | P1 to P3",
+        }));
+        var entries = groups.SelectMany(g => g.Entries).ToArray();
+        var primaries = catalog.Scenarios.Where(s => s.Phase.Zone is FruZone).Select(menu.Primary).Distinct();
+        Assert.That(entries.Select(e => e.Scenario), Is.EquivalentTo(primaries));
+        Assert.That(entries.Select(e => e.Title).Distinct().Count(), Is.EqualTo(entries.Length));
+        Assert.That(entries.Select(e => e.Scenario.FullName()).Distinct().Count(), Is.EqualTo(entries.Length));
+        Assert.That(groups.Take(5).Select(g => g.Entries[0].Title), Is.EqualTo(Enumerable.Range(1, 5).Select(i => $"P{i} Full phase")));
+        foreach (var entry in entries)
+        {
+            Assert.That(entry.Tooltip, Is.Not.Empty);
+            Assert.That(entry.Tooltip.Contains("JP only"), Is.EqualTo(menu.Groups(entry.Scenario).SequenceEqual(new[] { "JP" })));
+            if (entry.Scenario is not IDutyScenario)
+                Assert.That(entry.Label, Is.EqualTo(entry.Scenario.Name));
+        }
     }
 
     [Test]
@@ -78,11 +100,98 @@ public class FruRegionMenuTests
         Assert.That(stage.AiStrats.All(ai => ai.Group == "JP"), Is.True);
         var drills = catalog.Scenarios.OfType<FruP1PracticeScenario>().ToArray();
         Assert.That(drills, Has.Length.EqualTo(5));
-        Assert.That(menu.ScenariosOf(FruZone.P1), Is.EqualTo(new IScenario[] { stage }.Concat(drills)));
+        var chain = catalog.Scenarios.OfType<FruP1ToP2Scenario>().Single();
+        var longChain = catalog.Scenarios.OfType<FruP1ToP3Scenario>().Single();
+        Assert.That(catalog.Scenarios.OfType<FruP1ToP5Scenario>(), Is.Empty);
+        Assert.That(menu.ScenariosOf(FruZone.P1), Is.EqualTo(new IScenario[] { stage, chain, longChain }.Concat(drills)));
         Assert.That(drills.Select(drill => drill.FullName()).Distinct().Count(), Is.EqualTo(drills.Length));
         Assert.That(drills.All(drill => menu.DefaultRegion(drill) == "JP" && !((IScenario)drill).SupportsMultiplayer), Is.True);
         Assert.That(catalog.PhasesOf(FruZone.Instance)[0], Is.SameAs(FruZone.P1));
-        Assert.That(catalog.Scenarios.OfType<IDutyScenario>().Count(), Is.EqualTo(2 + drills.Length));
+        Assert.That(catalog.Scenarios.OfType<IDutyScenario>().Count(scenario => scenario is not FruP2CrystalPracticeScenario),
+            Is.EqualTo(7 + drills.Length));
+    }
+
+    [TestCase(typeof(FruP1ToP5Scenario))]
+    [TestCase(typeof(FruP5CombatPreviewScenario))]
+    [TestCase(typeof(FruP5PandorasBoxPracticeScenario))]
+    public void RestoringARemovedScenarioLeavesNoScenarioSelected(Type type)
+    {
+        using var duty = new DutyHarness(type);
+        Assert.That(duty.Game.Catalog.Scenarios.Any(s => s.GetType() == type), Is.False);
+        Plugin.Config.LastSelectedScenario = duty.Scenario.FullName();
+        // Exercise startup selection without constructing the Dalamud UI.
+        var window = (MainWindow)System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(typeof(MainWindow));
+        typeof(MainWindow).GetMethod("RestoreSelectedScenario", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
+            .Invoke(window, null);
+        Assert.That(window.Selection, Is.Null);
+    }
+
+    [Test]
+    public void TheP1ToP3FightAndP3StageAreJpButtonsOnTheirOwnPhases()
+    {
+        var catalog = ScenarioCatalog.Create();
+        var menu = new ScenarioRegionMenu(catalog);
+        IDutyScenario chain = catalog.Scenarios.OfType<FruP1ToP3Scenario>().Single();
+        IDutyScenario stage = catalog.Scenarios.OfType<FruP3OracleScenario>().Single();
+        Assert.That(chain.Phase, Is.SameAs(FruZone.P1));
+        Assert.That(stage.Phase, Is.SameAs(FruZone.P3));
+        foreach (var entry in new[] { chain, stage })
+        {
+            Assert.That(entry.Name, Does.Contain("experimental"));
+            Assert.That(entry.SupportsMultiplayer, Is.False);
+            Assert.That(entry, Is.Not.InstanceOf<IScenarioRegionVariant>());
+            Assert.That(entry.AiStrats, Has.Count.EqualTo(2));
+            Assert.That(entry.AiStrats.All(ai => ai.Group == "JP"), Is.True);
+            Assert.That(menu.DefaultRegion(entry), Is.EqualTo("JP"));
+            Assert.That(menu.ScenariosOf(entry.Phase).Count(scenario => ReferenceEquals(scenario, entry)), Is.EqualTo(1));
+        }
+    }
+
+    [Test]
+    public void TheP1ToP2FightIsOneMoreJpButtonOnP1()
+    {
+        var catalog = ScenarioCatalog.Create();
+        var menu = new ScenarioRegionMenu(catalog);
+        var chain = catalog.Scenarios.OfType<FruP1ToP2Scenario>().Cast<IDutyScenario>().Single();
+        Assert.That(chain.Name, Does.Contain("experimental"));
+        Assert.That(chain.Phase, Is.SameAs(FruZone.P1));
+        Assert.That(chain.SupportsMultiplayer, Is.False);
+        Assert.That(chain, Is.Not.InstanceOf<IScenarioRegionVariant>());
+        Assert.That(chain.AiStrats.All(ai => ai.Group == "JP"), Is.True);
+        Assert.That(menu.DefaultRegion(chain), Is.EqualTo("JP"));
+        Assert.That(menu.ScenariosOf(FruZone.P1).Count(scenario => ReferenceEquals(scenario, chain)), Is.EqualTo(1));
+    }
+
+    [Test]
+    public void TheP2StageIsOneMoreButtonOnP2()
+    {
+        var catalog = ScenarioCatalog.Create();
+        var menu = new ScenarioRegionMenu(catalog);
+        var stage = catalog.Scenarios.OfType<FruP2UsurperScenario>().Cast<IDutyScenario>().Single();
+        Assert.That(stage.Name, Does.Contain("experimental"));
+        Assert.That(stage.Phase, Is.SameAs(FruZone.P2));
+        Assert.That(stage.SupportsMultiplayer, Is.False);
+        Assert.That(stage, Is.Not.InstanceOf<IScenarioRegionVariant>());
+        Assert.That(stage.AiStrats.All(ai => ai.Group == "JP"), Is.True);
+        Assert.That(menu.ScenariosOf(FruZone.P2).Count(scenario => ReferenceEquals(scenario, stage)), Is.EqualTo(1));
+        var checkpoint = menu.ScenariosOf(FruZone.P2).OfType<FruP2CrystalPracticeScenario>().Single();
+        Assert.That(checkpoint.Name, Does.Contain("checkpoint").And.Contain("practice"));
+    }
+
+    [Test]
+    public void TheHiddenPandorasBoxCheckpointStillRunsDirectly()
+    {
+        var catalog = ScenarioCatalog.Create();
+        var menu = new ScenarioRegionMenu(catalog);
+        IDutyScenario checkpoint = new FruP5PandorasBoxPracticeScenario();
+        Assert.Multiple(() =>
+        {
+            Assert.That(checkpoint.Name, Does.Contain("checkpoint").And.Contain("practice"));
+            Assert.That(checkpoint.IsCheckpointPractice, Is.True);
+            Assert.That(checkpoint.SupportsMultiplayer, Is.False);
+            Assert.That(checkpoint.AiStrats.All(ai => ai.Group == "JP"), Is.True);
+            Assert.That(menu.ScenariosOf(FruZone.P5).OfType<FruP5PandoraScenario>().Single(), Is.Not.Null, "the stage stays");
+        });
     }
 
     [Test]

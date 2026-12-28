@@ -62,8 +62,13 @@ public interface IBattleCharaProxy
     uint ReceiveActionEffect(ActionEffectData effect);
 
     // The server's EffectResultBasic on this character: confirms its entry in that ActionEffect,
-    // which the client then applies (damage flytext), and sets its HP.
-    void ReceiveEffectResult(uint globalSequence, byte targetIndex, uint health);
+    // which the client then applies (damage flytext), and sets its HP. effectTargetEntityId: the entity the
+    // result names when this character's HP confirms another's entry, as retail confirms a heal at source
+    // with the caster's HP on the enemy it hit; 0 names this character. clearedStatusSlot: sent as the Full
+    // EffectResult instead, its one status entry clearing that StatusManager slot, as retail confirms Esuna.
+    // fullStatus: what that entry writes to the slot instead, as retail confirms FRU's 40232 gain.
+    void ReceiveEffectResult(uint globalSequence, byte targetIndex, uint health, uint effectTargetEntityId = 0, byte? clearedStatusSlot = null,
+        StatusSlot? fullStatus = null);
 
     // The server's ActorControl packet for this actor, through the client's own dispatcher.
     void ActorControl(uint category, uint arg1 = 0, uint arg2 = 0, uint arg3 = 0, uint arg4 = 0, uint arg5 = 0, uint arg6 = 0, uint arg7 = 0, uint arg8 = 0);

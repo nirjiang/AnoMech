@@ -9,9 +9,7 @@ using AnoMech.Core.Game.Ai;
 using AnoMech.Core.Game.Party;
 using AnoMech.Core.Native.Interfaces;
 using AnoMech.Core.SimObjects;
-using AnoMech.Core.UserActions;
 using Dalamud.Bindings.ImGui;
-using FFXIVClientStructs.FFXIV.Client.Game;
 using static AnoMech.Scenarios.Fru.FruConstants;
 using static AnoMech.Scenarios.Fru.P1Fatebreaker.FruP1FatebreakerState;
 using Actions = AnoMech.Scenarios.Fru.FruP1Actions;
@@ -80,7 +78,6 @@ public sealed class FruP1FatebreakerScenario : IDutyScenario
     private SimEnemy? innerNorthImage;
     private FruP1Enmity? targeting;
     private DutyPeriodicDamage? periodic;
-    private bool actedSubscribed;
     private readonly List<SimEnemy> skyImages = [];
     private readonly List<SimEnemy> halos = [];
     private readonly SimEnemy?[] faithSources = new SimEnemy?[FaithTetherCount];
@@ -96,8 +93,11 @@ public sealed class FruP1FatebreakerScenario : IDutyScenario
     public bool VictoryReached => drillCleared || combat is { BossDefeated: true };
 
     public void DrawSettings()
-        => ImGui.TextWrapped("Experimental P1 stage, not the full duty. Its timeline, positions, HP and damage are uncalibrated prototype values. "
-                             + "There is no enmity table: Provoke is the one action that moves the boss's target.");
+    {
+        ImGui.TextWrapped("Experimental P1 stage. Its timeline, positions, HP and damage are uncalibrated prototype values. "
+                          + "Provoke moves the boss's target.");
+        (Overrides.StartingResources ??= new()).DrawSettings();
+    }
 
     public void Run(SimWorld worldParam, int? selectedAi)
     {
@@ -106,6 +106,7 @@ public sealed class FruP1FatebreakerScenario : IDutyScenario
         state = new FruP1FatebreakerState(world.Rng, Overrides);
         combat = new DutyCombat(world, Overrides.BossMaxHp is { } bossMaxHp ? Tuning with { BossMaxHp = bossMaxHp } : Tuning);
         world.Combat = combat;
+        Overrides.StartingResources?.Apply(world, combat);
         targeting = new FruP1Enmity(world, combat);
         state.Targeting = targeting;
         periodic = new DutyPeriodicDamage(combat, world.Party, [new DutyDot(StatusId.Bleeding, BleedTickAmount, DamageKind.Magic)], BleedTickSeconds);
@@ -116,9 +117,7 @@ public sealed class FruP1FatebreakerScenario : IDutyScenario
         Array.Clear(boundHolders);
         Array.Clear(boundImages);
         drillCleared = false;
-        Natives.UserActions.Acted += OnPlayerActed;
-        actedSubscribed = true;
-        NoteUnsupportedPlayerJob();
+        combat.SeatActed += OnSeatActed;
 
         strat = null;
         if (selectedAi is { } idx && idx < AiStrats.Count)
@@ -377,21 +376,48 @@ public sealed class FruP1FatebreakerScenario : IDutyScenario
 
     public void OnVictory()
     {
-        foreach (var enemy in world.Children.OfType<SimEnemy>().ToList()) enemy.CancelCast(CastCancelReason.Cancelled);
+        ClearTheField();
+        OnRunEnded();
+    }
+
+    private void ClearTheField(bool phaseChange = false)
+    {
+        foreach (var enemy in world.Children.OfType<SimEnemy>().ToList())
+        {
+            if (phaseChange) enemy.CancelForPhaseChange();
+            else enemy.CancelCast(CastCancelReason.Cancelled);
+        }
         foreach (var tether in world.Children.OfType<SimTether>().ToList()) tether.Despawn();
         foreach (var member in world.Party.AllMembers()) member.StopMoving();
         foreach (var enemy in world.Children.OfType<SimEnemy>().Where(IsSummon).ToList()) enemy.FadeOut();
         if (combat is { BossDefeated: true }) boss?.Defeat(3f);
+    }
+
+    // UNVERIFIED which of the Fatebreaker's marks retail leaves on the party past its defeat: the
+    // ones only this stage acts on go with it.
+    private static readonly ushort[] MarksEndingWithTheStage =
+        [StatusId.PowderMarkTrail, StatusId.FatedBurnMark, StatusId.Prey, StatusId.FloatingFetters, StatusId.Bleeding];
+
+    // For a fight that goes on past this stage: at the boss's defeat, the stage's own teardown and
+    // every event still queued go, and the ledger is handed on open. Party status durations and
+    // cooldowns tick on their owners, independently of the queue.
+    internal DutyCombat? HandOver()
+    {
+        if (combat is not { BossDefeated: true } carried) return null;
+        world.Events.ClearPending();
+        ClearTheField(phaseChange: true);
+        carried.SeatActed -= OnSeatActed;
+        combat = null;
         OnRunEnded();
+        foreach (var member in world.Party.AllMembers())
+            foreach (var mark in MarksEndingWithTheStage)
+                member.RemoveStatus(mark);
+        return carried;
     }
 
     public void OnRunEnded()
     {
-        if (actedSubscribed)
-        {
-            actedSubscribed = false;
-            Natives.UserActions.Acted -= OnPlayerActed;
-        }
+        if (combat is not null) combat.SeatActed -= OnSeatActed;
         periodic = null;
         combat?.Dispose();
         if (world is not null && ReferenceEquals(world.Combat, combat)) world.Combat = null;
@@ -399,13 +425,6 @@ public sealed class FruP1FatebreakerScenario : IDutyScenario
 
     private static bool IsSummon(SimEnemy enemy)
         => enemy.BNpcBaseId is BNpcBaseId.FatebreakersImage or BNpcBaseId.HaloOfFlame or BNpcBaseId.HaloOfLevin;
-
-    private void NoteUnsupportedPlayerJob()
-    {
-        var job = (JobId)Natives.BattleCharas.LocalPlayer.ClassJob;
-        if (!DutyActions.Supports(job))
-            world.Announce($"P1 stage: {job} has no prototype actions, so your presses deal no numeric damage or healing.");
-    }
 
     private void SpawnBoss()
     {
@@ -464,12 +483,7 @@ public sealed class FruP1FatebreakerScenario : IDutyScenario
         fatebreaker.CastFromHelper(marked ? Actions.AutoAttackOnMarkedTank : Actions.AutoAttack, target);
     }
 
-    private void OnPlayerActed(PlayerAction acted)
-    {
-        if (acted.Step != PlayerActionStep.Resolved || acted.ActionType != ActionType.Action || acted.ActionId != FruP1Enmity.ProvokeActionId) return;
-        if (boss is not { } fatebreaker || acted.TargetId != (ulong)fatebreaker.GameObjectId) return;
-        if (world.Party.Player is { } player) targeting?.TryProvoke(player);
-    }
+    private void OnSeatActed(SimCharacter player, PlayerAction acted) => targeting?.OnSeatActed(player, acted);
 
     private void CastPowderMark()
     {

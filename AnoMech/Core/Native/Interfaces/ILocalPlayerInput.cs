@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Numerics;
 using FFXIVClientStructs.FFXIV.Client.Game;
 
 namespace AnoMech.Core.Native.Interfaces;
@@ -7,8 +8,8 @@ namespace AnoMech.Core.Native.Interfaces;
 // The real player's input: what they're doing, and the locks a mechanic puts on it.
 public interface ILocalPlayerInput : IDisposable
 {
-    // Raised after the player successfully executes an action: type, action id, target id.
-    event Action<ActionType, uint, ulong>? ActionExecuted;
+    // Raised after an action executes: type, adjusted action id, target id and optional world position.
+    event Action<ActionType, uint, ulong, Vector3?>? ActionExecuted;
 
     bool MovementInputActive { get; }
     bool IsJumping { get; }

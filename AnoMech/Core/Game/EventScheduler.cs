@@ -82,9 +82,11 @@ public sealed class EventScheduler
 
     public void Clear()
     {
-        entries.Clear();
+        ClearPending();
         elapsed = 0f;
     }
+
+    internal void ClearPending() => entries.Clear();
 
     private readonly record struct Entry(float Time, Action Action, string Source);
 }

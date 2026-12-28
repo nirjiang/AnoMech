@@ -59,6 +59,9 @@ public sealed class FruP2LightRampantJpScenario : IScenario, IScenarioRegionVari
     private readonly List<MapEffectTower> towers = [];
     private MapEffectTower? centerTower;
 
+    // The Usurper an earlier mechanic of the same fight already has on the field; this run spawns none.
+    internal SimEnemy? ExistingUsurper { get; set; }
+
     public void Run(SimWorld worldParam, int? selectedAi)
     {
         world = worldParam;
@@ -116,7 +119,7 @@ public sealed class FruP2LightRampantJpScenario : IScenario, IScenarioRegionVari
 
     private void SpawnActors()
     {
-        usurper = world.SpawnEnemy(new EnemySpawnConfig(
+        usurper = ExistingUsurper is { IsActive: true } existing ? existing : world.SpawnEnemy(new EnemySpawnConfig(
             BNpcBaseId: BNpcBaseId.UsurperP2,
             NameId: BNpcNameId.Usurper,
             Level: Level,

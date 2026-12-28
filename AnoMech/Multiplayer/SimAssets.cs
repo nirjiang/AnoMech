@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
 using AnoMech.Core;
+using AnoMech.Core.Combat;
 using AnoMech.Core.EnemyActions;
 using AnoMech.Core.Map;
 using AnoMech.Core.Native.Interfaces;
@@ -11,7 +12,7 @@ using AnoMech.Core.UserActions;
 
 namespace AnoMech.Multiplayer;
 
-internal enum SimAssetKind { Action, BNpcBase, EObj, Tether, Layout, EventId, ModelChara }
+internal enum SimAssetKind { Action, BNpcBase, EObj, Tether, Layout, EventId, ModelChara, Bgm }
 
 // A peer rebuilds the world from raw engine ids the host sends and runs no scenario logic, so
 // it cannot judge whether an id belongs to the fight. Handing the engine an id loads that
@@ -39,6 +40,7 @@ internal static class SimAssets
         [SimAssetKind.Layout] = ["LayoutId"],
         [SimAssetKind.EventId] = ["EventId"],
         [SimAssetKind.ModelChara] = ["ModelCharaId"],
+        [SimAssetKind.Bgm] = ["BgmId"],
     };
 
     private static Dictionary<SimAssetKind, HashSet<ulong>>? numbers;
@@ -125,11 +127,12 @@ internal static class SimAssets
     // A cast or effect a peer plays: a scenario's own action, or one a party member presses.
     private static bool IsPlayable(uint actionId)
         => IsKnown(SimAssetKind.Action, actionId) || JobActions.Knows(actionId) || LimitBreakHandler.IsLimitBreak(actionId)
-           || Natives.Data.Action(actionId) is { IsPlayerAction: true };
+           || Natives.Data.Action(actionId) is { IsPlayerAction: true } || DutyActions.Lists(actionId);
 
-    public static bool AllowAction(uint actionId, string context)
+    // A seat's job also plays the replacements the damage ledger takes from that job.
+    public static bool AllowAction(uint actionId, string context, JobId? seatJob = null)
     {
-        if (IsPlayable(actionId)) return true;
+        if (IsPlayable(actionId) || seatJob is { } job && DutyActions.PlayerDamage(job, actionId) != null) return true;
         WarnOnce(SimAssetKind.Action, actionId.ToString(), context, $"0x{actionId:X} ({actionId})");
         return false;
     }

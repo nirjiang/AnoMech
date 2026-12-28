@@ -32,7 +32,10 @@ public sealed class FruP3UltimateRelativityJpScenario : IScenario, IScenarioRegi
     private readonly SimEnemy?[] hourglasses = new SimEnemy?[8];
     private readonly Vector3[] laserDirections = new Vector3[8];
     private readonly List<SimTether> speedTethers = [];
-    private readonly Dictionary<PartyRole, Vector3> returns = new();
+    private readonly Dictionary<PartyRole, (Vector3 Position, int Deaths)> returns = new();
+
+    // The Oracle an earlier mechanic of the same fight already has on the field; this run spawns none.
+    internal SimEnemy? ExistingOracle { get; set; }
 
     public void Run(SimWorld worldParam, int? selectedAi)
     {
@@ -86,7 +89,7 @@ public sealed class FruP3UltimateRelativityJpScenario : IScenario, IScenarioRegi
 
     private void SpawnOracle()
     {
-        oracle = world.SpawnEnemy(new EnemySpawnConfig(
+        oracle = ExistingOracle is { IsActive: true } existing ? existing : world.SpawnEnemy(new EnemySpawnConfig(
             BNpcBaseId: BNpcBaseId.OracleP3,
             NameId: BNpcNameId.Oracle,
             Level: Level,
@@ -215,7 +218,7 @@ public sealed class FruP3UltimateRelativityJpScenario : IScenario, IScenarioRegi
         foreach (var role in Enum.GetValues<PartyRole>().Where(role => state.EarlyReturn(role) == earlyReturn))
         {
             if (world.Party.Get(role) is not { } member || !member.IsAlive()) continue;
-            returns[role] = member.Position;
+            returns[role] = (member.Position, member.Deaths);
             member.AddStatus(StatusId.Return, StunAt - ReturnAt(earlyReturn));
             world.PlaceGroundVfx(VfxId.ReturnMarker, member.Position);
         }
@@ -224,8 +227,8 @@ public sealed class FruP3UltimateRelativityJpScenario : IScenario, IScenarioRegi
     // Players keep the facing they have now, not the one they had when the Return was saved.
     private void Rewind()
     {
-        foreach (var (role, position) in returns)
-            if (world.Party.Get(role) is { } member && member.IsAlive())
+        foreach (var (role, (position, deaths)) in returns)
+            if (world.Party.Get(role) is { } member && member.IsAlive() && member.Deaths == deaths)
                 member.CarryTo(position, TimelineId.Rewind);
     }
 

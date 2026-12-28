@@ -4,9 +4,7 @@ using System.Linq;
 using AnoMech.Core.Combat;
 using AnoMech.Core.Game;
 using AnoMech.Core.Game.Ai;
-using AnoMech.Core.Native.Interfaces;
 using AnoMech.Core.SimObjects;
-using AnoMech.Core.UserActions;
 using AnoMech.Scenarios.Fru.P5FulgentBlade;
 using AnoMech.Scenarios.Fru.P5ParadiseRegained;
 using Dalamud.Bindings.ImGui;
@@ -54,7 +52,7 @@ public sealed class FruP5CombatPreviewScenario : IDutyScenario
 
     public void DrawSettings()
         => ImGui.TextWrapped("Experimental P5 preview, not the full duty. HP, damage, healing and actions are uncalibrated prototype values; "
-                             + "only WAR/PLD/WHM/SCH/DRG/MNK/BRD/BLM have a small action kit, with no raises, limit breaks, crits or auto-attack damage.");
+                             + "player attacks use the Action sheet for targeting. Healing and mitigation use a limited kit.");
 
     public void Run(SimWorld worldParam, int? selectedAi)
     {
@@ -65,20 +63,12 @@ public sealed class FruP5CombatPreviewScenario : IDutyScenario
         active = fulgent;
         combat = new DutyCombat(world, Tuning);
         world.Combat = combat;
-        NoteUnsupportedPlayerJob();
 
         fulgent.Run(world, 0);
         world.Events.Add(0f, BindBoss);
         world.Events.Add(ParadiseAt, StartParadise);
         FruP5CombatPreviewAi.CloseOnBossAfterMechanics(world, CloseOnBossAt);
         world.Events.Add(EnrageAt, Enrage);
-    }
-
-    private void NoteUnsupportedPlayerJob()
-    {
-        var job = (JobId)Natives.BattleCharas.LocalPlayer.ClassJob;
-        if (!DutyActions.Supports(job))
-            world.Announce($"Combat preview: {job} has no prototype actions, so your presses deal no numeric damage or healing.");
     }
 
     private void BindBoss()

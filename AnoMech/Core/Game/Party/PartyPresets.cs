@@ -19,7 +19,7 @@ public static class PartyPresets
         JobId.WhiteMage or JobId.Astrologian => PartyRole.RegenHealer,
         JobId.Scholar or JobId.Sage => PartyRole.ShieldHealer,
         JobId.Monk => PartyRole.MeleeDpsA,
-        JobId.Dragoon or JobId.Ninja or JobId.Samurai or JobId.Reaper or JobId.Viper => PartyRole.MeleeDpsB,
+        JobId.Dragoon or JobId.Ninja or JobId.Samurai or JobId.Reaper or JobId.Viper or JobId.Beastmaster => PartyRole.MeleeDpsB,
         JobId.Bard or JobId.Machinist or JobId.Dancer => PartyRole.PhysRangedDps,
         _ => PartyRole.CasterDps,
     };

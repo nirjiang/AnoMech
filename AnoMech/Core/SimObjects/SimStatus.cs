@@ -28,6 +28,12 @@ public sealed class SimStatus : ISimObject
     // Stops movement while active, for a status whose sheet row sets no Lock* flag.
     internal bool RootsMovement { get; set; }
 
+    // Outlives its holder's death, as the 7.58 replays keep a Dancer's partner statuses; a despawn or the run's end still ends it.
+    internal bool KeptOnDeath { get; set; }
+
+    // How many times it was applied again in place: a refresh is not the application an earlier removal named.
+    internal uint Applications { get; private set; }
+
     // 0 = permanent until removed.
     public float RemainingTime => duration > 0f ? Math.Max(0f, duration - elapsed) : 0f;
 
@@ -66,6 +72,7 @@ public sealed class SimStatus : ISimObject
         }
         // Negative stacks decrement; clamp to 0 (callers handle removal at 0).
         Stacks = (ushort)Math.Max(0, Stacks + stacks);
+        Applications++;
     }
 
     public void Tick(float deltaSeconds)
@@ -77,15 +84,16 @@ public sealed class SimStatus : ISimObject
 
     public void Despawn() => End(StatusLossReason.Removed);
 
-    // A null reason raises nothing: the character itself is going away, or leaving the run.
-    internal void End(StatusLossReason? reason)
+    // A null reason raises nothing: the character itself is going away, or leaving the run. loseEffect false: a
+    // result that clears the slot itself shows the loss, as Esuna's Full EffectResult does.
+    internal void End(StatusLossReason? reason, bool loseEffect = true)
     {
         if (!IsActive) return;
         IsActive = false;
         if (Slot >= 0 && !Hidden)
         {
             target.StatusListChanged();
-            target.ActorControl.LoseEffect(StatusId, Stacks, SourceObject);
+            if (loseEffect) target.ActorControl.LoseEffect(StatusId, Stacks, SourceObject);
         }
         if (reason is { } why) target.SimEvents?.Raise(new StatusLost(target, StatusId, Stacks, why));
     }

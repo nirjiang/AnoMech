@@ -49,6 +49,7 @@ public sealed class FruP4CrystallizeTimeScenario : IScenario
     private FruP4CrystallizeTimeState state = null!;
     private IScenarioAi<FruP4CrystallizeTimeState>? ai;
     private SimEnemy? usurper, oracle, fragment;
+    private bool fragmentBroken;
     private readonly SimEnemy?[] hourglasses = new SimEnemy?[6];
     private readonly SimEnemy?[] dragons = new SimEnemy?[2];
     private readonly int[] dragonCatches = new int[2];
@@ -56,11 +57,12 @@ public sealed class FruP4CrystallizeTimeScenario : IScenario
     private readonly PartyRole?[] lastCatcher = new PartyRole?[2];
     private readonly List<SimTether> speedTethers = [];
     private readonly Dictionary<PartyRole, (float DroppedAt, SimEventObject? Visual)> puddles = new();
-    private readonly Dictionary<PartyRole, Vector3> returns = new();
+    private readonly Dictionary<PartyRole, (Vector3 Position, int Deaths)> returns = new();
 
     public void Run(SimWorld worldParam, int? selectedAi)
     {
         world = worldParam;
+        fragmentBroken = false;
         state = new FruP4CrystallizeTimeState(world.Rng, world.Party.PlayerRole, settingsWindow.Overrides);
         Array.Clear(dragons);
         Array.Clear(dragonCatches);
@@ -302,7 +304,12 @@ public sealed class FruP4CrystallizeTimeScenario : IScenario
     private void BreakFragmentOnAvoidableHit(ActionResolved resolved)
     {
         if (fragment is null || !resolved.NpcHits.Contains(fragment) || FragmentSurvives.Contains(resolved.Action.ActionId)) return;
-        world.Fail($"{Natives.Data.ActionName(resolved.Action.ActionId)} hit the Fragment of Fate");
+        if (Plugin.Game.KeepGoing)
+        {
+            if (fragmentBroken) return;
+            fragmentBroken = true;
+        }
+        world.ReportMistake($"{Natives.Data.ActionName(resolved.Action.ActionId)} hit the Fragment of Fate", fragment);
     }
 
     private void CastOnHolders(CrystallizeDebuff debuff, EnemyAction action)
@@ -377,7 +384,7 @@ public sealed class FruP4CrystallizeTimeScenario : IScenario
         foreach (var member in world.Party.ActiveMembers().ToList())
         {
             if (member is not ISimPartyMember slot) continue;
-            returns[slot.Role] = member.Position;
+            returns[slot.Role] = (member.Position, member.Deaths);
             member.AddStatus(StatusId.Return, StunAt - ReturnSavedAt);
             world.PlaceGroundVfx(VfxId.ReturnMarker, member.Position);
         }
@@ -394,8 +401,8 @@ public sealed class FruP4CrystallizeTimeScenario : IScenario
 
     private void Rewind()
     {
-        foreach (var (role, position) in returns)
-            if (world.Party.Get(role) is { } member && member.IsAlive())
+        foreach (var (role, (position, deaths)) in returns)
+            if (world.Party.Get(role) is { } member && member.IsAlive() && member.Deaths == deaths)
                 member.CarryTo(position, TimelineId.Rewind);
     }
 

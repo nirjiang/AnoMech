@@ -83,6 +83,7 @@ public sealed class FruP4DarklitDragonsongJpAi(bool playerBaitsSomberDance) : IS
 
     private PartyRole ChooseSomberTank()
     {
+        if (state.SomberDanceTank is { } forced) return forced;
         var player = world.Party.PlayerRole;
         if (playerBaitsSomberDance && player.IsTank()) return player;
         return world.Party.Get(PartyRole.MainTank) is { } mainTank && world.Party.IsBotDriven(mainTank) ? PartyRole.MainTank : PartyRole.OffTank;

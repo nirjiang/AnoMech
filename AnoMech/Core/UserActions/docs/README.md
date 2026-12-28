@@ -33,7 +33,7 @@ doesn't work. Marks: ✅ works · ⚠️ partial · ❌ not simulated · ➖ not
 | WHM | none (fully simulated) |
 | SAM | Meditate's channeled Meditation/Kenki build; Hagakure adds no Kenki |
 | WAR | Lv96 Burgeoning Fury → Wrathful → Primal Wrath chain; Defiance icon |
-| MCH | Flamethrower channel; Hypercharge over-drains Heat; Full Metal Field clears Reassembled |
+| MCH | Flamethrower channel; Hypercharge over-drains Heat |
 | DRK | Blood Weapon never generates Blood; Dark Arts is a status only, not the gauge flag |
 | MNK | Fury gauge unwritten; blitz-window encoding unverified |
 | BRD | Repertoire/Soul Voice/Song-Gauge economy unmodelled |

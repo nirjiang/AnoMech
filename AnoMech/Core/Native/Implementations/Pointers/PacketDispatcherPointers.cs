@@ -160,6 +160,35 @@ public struct EffectResultBasicPacket
     [FieldOffset(0x10)] public byte TargetIndex;
 }
 
+// The same confirmation with the target's status slots, as LockReplayDebug and Kawari 7.58's EffectResult lay it out:
+// EntryCount 16-byte entries from 0x1C, each written to its StatusManager slot (all zero clears it).
+[StructLayout(LayoutKind.Explicit, Size = 0x60)]
+public struct EffectResultFullPacket
+{
+    public const int EntriesOffset = 0x1C;
+
+    [FieldOffset(0x00)] public byte Count;
+    [FieldOffset(0x04)] public uint GlobalSequence;
+    [FieldOffset(0x08)] public uint EntityId;
+    [FieldOffset(0x0C)] public uint CurrentHP;
+    [FieldOffset(0x10)] public uint MaxHP;
+    [FieldOffset(0x14)] public ushort CurrentMP;
+    [FieldOffset(0x16)] public byte TargetIndex;
+    [FieldOffset(0x17)] public byte ClassJob;
+    [FieldOffset(0x18)] public byte DamageShield;
+    [FieldOffset(0x19)] public byte EntryCount;
+}
+
+[StructLayout(LayoutKind.Explicit, Size = 0x10)]
+public struct EffectResultStatusEntry
+{
+    [FieldOffset(0x0)] public byte Slot;
+    [FieldOffset(0x2)] public ushort StatusId;
+    [FieldOffset(0x4)] public ushort Param;
+    [FieldOffset(0x8)] public float Duration;
+    [FieldOffset(0xC)] public uint SourceEntityId;
+}
+
 [StructLayout(LayoutKind.Explicit, Size = 0xC)]
 public struct UpdatePartyPacketStatus
 {
@@ -316,6 +345,10 @@ internal unsafe class PacketDispatcherPointers
     [Signature("40 53 41 54 41 55 48 83 EC 40 83 3D ?? ?? ?? ?? 03 45 0F B6 E0 48 8B DA", UseFlags = SignatureUseFlags.Pointer, ScanType = ScanType.Text)]
     public static HandleEffectResultBasicPacketDelegate HandleEffectResultBasicPacket { get; private set; } = null!;
 
+    // replay 0 is what the live packet dispatcher passes; LockReplayDebug's Full EffectResult handler.
+    [Signature("48 8B C4 44 88 40 18 89 48 08 53 55 57 48 81 EC 80 00 00 00 83 3D ?? ?? ?? ?? 03 41 0F B6 D8", UseFlags = SignatureUseFlags.Pointer, ScanType = ScanType.Text)]
+    public static HandleEffectResultFullPacketDelegate HandleEffectResultFullPacket { get; private set; } = null!;
+
     [Signature("48 89 5C 24 ?? 55 56 57 41 54 41 55 41 56 41 57 48 81 EC ?? ?? ?? ?? 48 8B 05 ?? ?? ?? ?? 48 33 C4 48 89 84 24 ?? ?? ?? ?? 48 8B 0D ?? ?? ?? ?? 41 0F B6 D8", UseFlags = SignatureUseFlags.Pointer, ScanType = ScanType.Text)]
     public static HandleUpdatePartyPacketDelegate HandleUpdatePartyPacket { get; private set; } = null!;
 
@@ -432,6 +465,7 @@ internal unsafe class PacketDispatcherPointers
     public delegate void HandlePlayerStatsPacketDelegate(uint unused, PlayerStatsPacket* packet);
     public delegate void HandleUpdateHaterPacketDelegate(ulong unused, HaterPacket* packet);
     public delegate void HandleEffectResultBasicPacketDelegate(uint entityId, EffectResultBasicPacket* packet, byte replay);
+    public delegate void HandleEffectResultFullPacketDelegate(uint entityId, EffectResultFullPacket* packet, byte replay);
     public delegate void HandleStatusEffectListDoublePacketDelegate(uint entityId, StatusEffectListDoublePacket* packet, byte replay);
     // replayGroup: non-zero writes GroupManager.ReplayGroup (replay playback) instead of MainGroup.
     public delegate void HandleUpdatePartyPacketDelegate(uint unused, UpdatePartyPacket* packet, byte replayGroup);

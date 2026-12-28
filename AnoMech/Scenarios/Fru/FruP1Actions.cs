@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using AnoMech.Core.EnemyActions;
 using AnoMech.Core.SimObjects;
+using AnoMech.Core.UserActions;
 using static AnoMech.Core.EnemyActions.Distribution;
 using static AnoMech.Core.EnemyActions.EnemyActionEffects;
 using static AnoMech.Core.EnemyActions.Severity;
@@ -40,12 +41,12 @@ public static class FruP1Actions
 
     private const ushort HallowedGround = 82;
     private const ushort Holmgang = 409;
-    private const ushort LivingDead = 810;
     private const ushort Superbolide = 1836;
 
     private static readonly VulnSpec VulnToMagic = VulnerableTo(StatusId.MagicVulnerabilityUp);
     private static readonly VulnSpec VulnToPhysicalUnlessInvulnerable = VulnerableTo(StatusId.PhysicalVulnerabilityUp)
-        .ProtectedBy(HallowedGround).ProtectedBy(Holmgang).ProtectedBy(LivingDead).ProtectedBy(Superbolide);
+        .ProtectedBy(HallowedGround).ProtectedBy(Holmgang).ProtectedBy(Superbolide)
+        .ProtectedBy(Mitigation.LivingDeadStatusId).ProtectedBy(Mitigation.WalkingDeadStatusId).ProtectedBy(Mitigation.UndeadRebirthStatusId);
 
     public static readonly EnemyAction PowderMarkTrail = new(ActionId.PowderMarkTrail)
     {

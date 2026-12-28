@@ -1,8 +1,11 @@
+using System.Linq;
 using AnoMech.Core.Native.Interfaces;
 using LuminaAction = Lumina.Excel.Sheets.Action;
+using LuminaAttract = Lumina.Excel.Sheets.Attract;
 using LuminaBNpcBase = Lumina.Excel.Sheets.BNpcBase;
 using LuminaBNpcName = Lumina.Excel.Sheets.BNpcName;
 using LuminaClassJob = Lumina.Excel.Sheets.ClassJob;
+using LuminaClassJobCategory = Lumina.Excel.Sheets.ClassJobCategory;
 using LuminaKnockback = Lumina.Excel.Sheets.Knockback;
 using LuminaModelChara = Lumina.Excel.Sheets.ModelChara;
 using LuminaModelSkeleton = Lumina.Excel.Sheets.ModelSkeleton;
@@ -32,7 +35,13 @@ internal sealed class GameData : IGameData
             row.CanTargetParty,
             (sbyte)row.AttackType.RowId,
             row.TargetArea,
-            row.IsPlayerAction);
+            row.IsPlayerAction,
+            row.CanTargetHostile,
+            row.Range,
+            row.IsRoleAction,
+            row.IsPvP,
+            row.ClassJob.RowId,
+            row.ClassJobCategory.RowId);
     }
 
     public KnockbackRow? Knockback(uint knockbackId)
@@ -40,10 +49,24 @@ internal sealed class GameData : IGameData
             ? new KnockbackRow(knockbackId, row.Distance, row.Speed, row.Direction)
             : null;
 
+    public AttractRow? Attract(uint attractId)
+        => Plugin.DataManager.GetExcelSheet<LuminaAttract>().TryGetRow(attractId, out var row)
+            ? new AttractRow(attractId, row.MaxDistance, row.Speed, row.MinRemainingDistance, row.Direction, row.UseDistanceBetweenHitboxes)
+            : null;
+
     public ClassJobRow? ClassJob(uint classJobId)
         => Plugin.DataManager.GetExcelSheet<LuminaClassJob>().TryGetRow(classJobId, out var row)
-            ? new ClassJobRow(classJobId, row.LimitBreak1.RowId, row.LimitBreak2.RowId, row.LimitBreak3.RowId)
+            ? new ClassJobRow(classJobId, row.LimitBreak1.RowId, row.LimitBreak2.RowId, row.LimitBreak3.RowId, row.ClassJobParent.RowId)
             : null;
+
+    public bool ClassJobCategoryIncludes(uint classJobCategoryId, uint classJobId)
+    {
+        if (!Plugin.DataManager.GetExcelSheet<LuminaClassJob>().TryGetRow(classJobId, out var job)
+            || !Plugin.DataManager.GetExcelSheet<LuminaClassJobCategory>().TryGetRow(classJobCategoryId, out var category)) return false;
+        var column = ClassJobCategoryColumns.For(job.Abbreviation.ExtractText())
+            .Select(name => typeof(LuminaClassJobCategory).GetProperty(name)).FirstOrDefault(property => property is not null);
+        return column?.GetValue(category) is true;
+    }
 
     public BNpcBaseRow? BNpcBase(uint bnpcBaseId)
         => Plugin.DataManager.GetExcelSheet<LuminaBNpcBase>().TryGetRow(bnpcBaseId, out var row)
@@ -62,7 +85,7 @@ internal sealed class GameData : IGameData
 
     public StatusRow? Status(ushort statusId)
         => Plugin.DataManager.GetExcelSheet<LuminaStatus>().TryGetRow(statusId, out var row)
-            ? new StatusRow(statusId, row.Name.ExtractText(), row.LockMovement, row.LockActions, row.LockControl, row.MaxStacks)
+            ? new StatusRow(statusId, row.Name.ExtractText(), row.LockMovement, row.LockActions, row.LockControl, row.MaxStacks, row.CanDispel)
             : null;
 
     public TerritoryTypeRow? TerritoryType(uint territoryId)

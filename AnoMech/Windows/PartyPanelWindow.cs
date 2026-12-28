@@ -81,13 +81,20 @@ internal sealed unsafe class PartyPanelWindow : Window
         ImGui.Separator();
         // Locked once Started: the choreography only makes sense replayed from a fresh Start.
         var botControlled = mp.DebugBotControlled;
-        ImGui.BeginDisabled(mp.Session.Started);
+        var noPeerBot = !mp.IsHost && mp.TryResolveScenario() is { } selected && !MultiplayerManager.ReplaysOnPeers(selected);
+        // Left free to turn off, so a peer can still clear it once the host picks such a scenario.
+        ImGui.BeginDisabled(mp.Session.Started || (noPeerBot && !botControlled));
         if (ImGui.Checkbox("Debug AI bot", ref botControlled))
             mp.SetDebugBotControlled(botControlled);
         ImGui.EndDisabled();
         if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
-            ImGui.SetTooltip("Testing aid -- your seat is driven locally by the same AI a bot in that " +
-                             "seat would use. Entirely client-side. Locked once the fight starts.");
+            ImGui.SetTooltip(noPeerBot
+                ? "This scenario can't run a debug bot on a peer's client: play your seat yourself. " +
+                  "The host's empty seats are still AI."
+                : "Testing aid -- your seat is driven locally by the same AI a bot in that " +
+                  "seat would use. Entirely client-side. Locked once the fight starts.");
+        if (noPeerBot && botControlled)
+            ImGui.TextColored(WarnColor, "⚠ Turn Debug AI bot off: the host can't start this scenario with it on.");
 #if DEBUG
         RelayUsageReadout.Draw(mp);
 #endif

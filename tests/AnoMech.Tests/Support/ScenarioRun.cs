@@ -4,6 +4,9 @@ using AnoMech.Core.Game.Party;
 using AnoMech.Core.Native.Interfaces;
 using AnoMech.Core.SimObjects;
 using AnoMech.Scenarios;
+using AnoMech.Scenarios.Fru.P1ToP5;
+using AnoMech.Scenarios.Fru.P5CombatPreview;
+using AnoMech.Scenarios.Fru.P5Pandora;
 
 namespace AnoMech.Tests;
 
@@ -59,10 +62,15 @@ internal sealed record ScenarioRun(
     IReadOnlyList<MechanicFailure> MechanicFailures, string? Failure, IReadOnlyList<string> Warnings, string? ArtifactDirectory)
 {
     public const float FrameSeconds = 1f / 60f;
-    public const float TimeoutSeconds = 600f;
+    // Past the longest run there is: FRU's five stages as one fight.
+    public const float TimeoutSeconds = 1200f;
     private const float AoeCheckWindowSeconds = 1f;
 
     public bool Passed => Failure is null && Deaths.Count == 0 && MechanicFailures.Count == 0;
+
+    // Keep the two hidden P5 practices in the existing seed sweeps.
+    public static IEnumerable<IScenario> WithHiddenPractices(ScenarioCatalog catalog)
+        => catalog.Scenarios.Append(new FruP5CombatPreviewScenario()).Append(new FruP5PandorasBoxPracticeScenario());
 
     public static ScenarioRun Execute(Type scenarioType, int strat, int seed, ScenarioRunOptions? options = null)
     {
@@ -112,7 +120,9 @@ internal sealed record ScenarioRun(
         var probe = new ScenarioProbe(game, log, RecentAoeChecks);
         try
         {
-            scenario = game.Catalog.Scenarios.Single(s => s.GetType() == scenarioType);
+            scenario = scenarioType == typeof(FruP1ToP5Scenario)
+                ? new FruP1ToP5Scenario()
+                : WithHiddenPractices(game.Catalog).Single(s => s.GetType() == scenarioType);
             game.PartyMemberKilled += (r, cause, actionId, statusId) =>
             {
                 var snapshot = WorldSnapshot.Describe(game.World, RecentAoeChecks(), game.World.Party.Get(r), includeHidden: true);

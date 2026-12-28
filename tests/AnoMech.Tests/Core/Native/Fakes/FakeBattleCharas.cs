@@ -53,6 +53,13 @@ internal sealed class FakeBattleCharas : IBattleCharas
     // An ActionEffect's global sequence, until the first party EffectResult names it (its impact).
     internal void RecordEffect(uint sequence, uint caster, uint actionId) => effects[sequence] = (caster, actionId);
 
+    // Every ActionEffect this client's characters released: the caster, its global sequence and what it listed.
+    internal List<(uint Caster, uint Sequence, ActionEffectData Effect)> ActionEffects { get; } = [];
+    // Every EffectResult this client's characters took: the one whose HP it sets, and the entity it names.
+    internal List<(uint Character, uint Sequence, byte TargetIndex, uint Health, uint Entity, byte? ClearedSlot)> EffectResults { get; } = [];
+    // A Full EffectResult's status entry that writes its slot rather than clearing it, and when it came.
+    internal List<(uint Character, uint Sequence, byte TargetIndex, byte Slot, StatusSlot Status, float At)> FullStatuses { get; } = [];
+
     internal (uint Caster, uint ActionId)? TakeEffect(uint sequence)
         => effects.Remove(sequence, out var effect) ? effect : null;
 

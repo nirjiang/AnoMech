@@ -4,6 +4,8 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
 using System.Numerics;
+using System.Security.Cryptography;
+using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using AnoMech.Core;
@@ -13,10 +15,12 @@ using AnoMech.Core.Game.Geometry;
 using AnoMech.Core.Game.Party;
 using AnoMech.Core.Map;
 using AnoMech.Core.SimObjects;
+using AnoMech.Core.UserActions;
 using AnoMech.Network;
 using FFXIVClientStructs.FFXIV.Client.Game.Object;
 using AnoMech.Scenarios;
 using AnoMech.Core.Native.Implementations;
+using AnoMech.Core.Combat;
 using AnoMech.Core.Native.Interfaces;
 
 namespace AnoMech.Multiplayer;
@@ -49,6 +53,9 @@ public sealed partial class MultiplayerManager : IDisposable
     private RunScenarioParams? hostRunParams;
     private int? hostSeed;
     private HashSet<Guid>? pendingEntered;
+    // The run's damage stats: the host's own from its stage, each peer's from the Entered taken for this run.
+    private CombatStats? hostCombatStats;
+    private readonly Dictionary<Guid, CombatStats?> enteredCombatStats = new();
     private float enterTimer;
     private float? hostStageSetFor;
 
@@ -61,6 +68,7 @@ public sealed partial class MultiplayerManager : IDisposable
     // own run up before sending any of it, and its packets need that setup here too (the run's
     // strings and files, its preloads).
     private bool peerRunStartPending;
+    private bool peerResetPending;
     private RunScenarioParams? peerRunParams;
     // The host's packets that came before our entry completed.
     private readonly List<GamePacket> earlyPackets = new();
@@ -121,6 +129,9 @@ public sealed partial class MultiplayerManager : IDisposable
     private HashSet<Guid>? pendingStartResponses;
     private readonly Dictionary<Guid, string> startCheckFailures = new();
     private float startCheckTimer;
+    private long nextStartRequest;
+    private StartCheckMessage? hostStartCheck;
+    private StartCheckMessage? peerStartCheck;
     public bool IsStartCheckPending => pendingStartResponses != null;
     public string? StartCheckFailureReason { get; private set; }
     private readonly SettleWait startWait = new();
@@ -174,6 +185,19 @@ public sealed partial class MultiplayerManager : IDisposable
     {
         if (debugBot) Session.DebugBots.Add(peerId);
         else Session.DebugBots.Remove(peerId);
+    }
+
+    // A peer's own bot replays the host's Ai on that peer, which only an IMultiplayerReplayable
+    // scenario carries. The host's bot runs on the host's own Ai in any scenario.
+    internal static bool ReplaysOnPeers(IScenario scenario) => scenario is IMultiplayerReplayable;
+
+    // Host-side: a run whose peer bot would stand idle while its seat still counts as a bot.
+    internal string? PeerDebugBotRefusal(IScenario scenario)
+    {
+        if (ReplaysOnPeers(scenario)) return null;
+        var bot = Session.ClaimedBy.Values.FirstOrDefault(id => id != MyPeerId && Session.DebugBots.Contains(id));
+        return bot == Guid.Empty ? null
+            : $"{Session.NameOf(bot)} has Debug AI bot on, which {scenario.Name} can't run on a peer's client -- they play their seat themselves";
     }
 
     // ---- Reconnection --------------------------------------------------------
@@ -419,6 +443,7 @@ public sealed partial class MultiplayerManager : IDisposable
             relay?.Dispose();
         relay = null;
         stream = null;
+        leftRunOnHostStreamLoss = null;
         Embedded.Stop();
 
         running = false;
@@ -441,12 +466,18 @@ public sealed partial class MultiplayerManager : IDisposable
         recorder?.Uninstall();
         recorder = null;
         hostRunParams = null;
+        restartAfterWipe = false;
+        sentDutyResult = false;
         pendingEntered = null;
+        hostCombatStats = null;
+        enteredCombatStats.Clear();
         hostStageSetFor = null;
         peerRunParams = null;
         peerEnteredInstance = false;
         peerRunStarted = false;
         peerRunStartPending = false;
+        peerResetPending = false;
+        BeginPeerActionRun(0);
         earlyPackets.Clear();
         peerLastSeenMs.Clear();
         peerLastHelloMs.Clear();
@@ -462,6 +493,8 @@ public sealed partial class MultiplayerManager : IDisposable
         StartCheckFailureReason = null;
         startWait.Cancel();
         startCheckReplyWaited = null;
+        hostStartCheck = null;
+        peerStartCheck = null;
         startCheckTimer = 0f;
         debugBotControlled = false;
         aiReplayStateSent = false;
@@ -598,7 +631,7 @@ public sealed partial class MultiplayerManager : IDisposable
     public bool RequestReset()
     {
         if (IsHost || relay is not { IsConnected: true }) return false;
-        _ = Send(new ResetRequestMessage(MyPeerId));
+        _ = Send(new ResetRequestMessage(MyPeerId, peerRunId));
         return true;
     }
 
@@ -614,6 +647,7 @@ public sealed partial class MultiplayerManager : IDisposable
 
     private void ApplyClaim(Guid peerId, PartyRole role)
     {
+        if (Session.Started) return;
         if (Session.ClaimedBy.TryGetValue(role, out var holder) && holder != peerId)
         {
             DiagnosticLog.Info($"[Multiplayer] Rejected role claim: {Session.NameOf(peerId)} wanted {role}, already held by {Session.NameOf(holder)}.");
@@ -642,6 +676,7 @@ public sealed partial class MultiplayerManager : IDisposable
 
     private void ApplyRelease(Guid peerId)
     {
+        if (Session.Started) return;
         foreach (var r in Session.ClaimedBy.Where(kv => kv.Value == peerId).Select(kv => kv.Key).ToList())
             Session.ClaimedBy.Remove(r);
         DiagnosticLog.Info($"[Multiplayer] {Session.NameOf(peerId)} released their role.");
@@ -713,14 +748,28 @@ public sealed partial class MultiplayerManager : IDisposable
     // (IScenario.RunInstanceEvents), so the host's choices have to reach it.
     public void PublishScenarioSettings(IScenario? scenario)
     {
-        if (!IsHost) return;
+        if (!IsHost || Session.Started) return;
+        var previousJson = Session.ScenarioSettingsJson;
+        if (!UpdateScenarioSettings(scenario)) return;
+        if (Session.ScenarioSettingsJson != previousJson) InvalidateStartSetup();
+        BroadcastLobbyState();
+    }
+
+    private bool UpdateScenarioSettings(IScenario? scenario)
+    {
         var overrides = scenario is { SupportsMultiplayer: true } ? scenario.SettingsOverrides : null;
         var lines = ScenarioSettingsSummary.Describe(overrides);
+        if (scenario is AnoMech.Scenarios.Fru.P1ToP5.FruP1ToP5Scenario { SupportsMultiplayer: true } fru)
+        {
+            lines.RemoveAll(line => line.StartsWith("Usurper north:", StringComparison.Ordinal)
+                || line.StartsWith("Somber dance tank:", StringComparison.Ordinal));
+            lines.InsertRange(0, fru.DarklitLobbySummary(Session.ClaimedBy, Session.DebugBots));
+        }
         var json = ScenarioSettingsSync.Serialize(overrides);
-        if (lines.SequenceEqual(Session.ScenarioSettings) && json == Session.ScenarioSettingsJson) return;
+        if (lines.SequenceEqual(Session.ScenarioSettings) && json == Session.ScenarioSettingsJson) return false;
         Session.ScenarioSettings = lines;
         Session.ScenarioSettingsJson = json;
-        BroadcastLobbyState();
+        return true;
     }
 
     // Peer-only: the host's overrides for the selected scenario, applied to our own instance of
@@ -733,15 +782,21 @@ public sealed partial class MultiplayerManager : IDisposable
     {
         if (IsHost) return;
         var json = Session.ScenarioSettingsJson;
-        if (json == appliedScenarioSettingsJson) return;
-        if (string.IsNullOrEmpty(json) || TryResolveScenario()?.SettingsOverrides is not { } overrides) return;
-        if (scenarioSettingsBackup is not { } backup || !ReferenceEquals(backup.Target, overrides))
+        var overrides = TryResolveScenario()?.SettingsOverrides;
+        if (overrides is null || string.IsNullOrEmpty(json))
         {
             RestoreOwnScenarioSettings();
-            if (ScenarioSettingsSync.Serialize(overrides) is { } ownJson) scenarioSettingsBackup = (overrides, ownJson);
+            return;
         }
-        appliedScenarioSettingsJson = json;
-        ScenarioSettingsSync.Apply(overrides, json);
+        if (scenarioSettingsBackup is { } backup && !ReferenceEquals(backup.Target, overrides))
+            RestoreOwnScenarioSettings();
+        if (json == appliedScenarioSettingsJson) return;
+        if (scenarioSettingsBackup is null)
+        {
+            if (ScenarioSettingsSync.Serialize(overrides) is not { } ownJson) return;
+            scenarioSettingsBackup = (overrides, ownJson);
+        }
+        if (ScenarioSettingsSync.Apply(overrides, json)) appliedScenarioSettingsJson = json;
     }
 
     private void RestoreOwnScenarioSettings()
@@ -753,14 +808,29 @@ public sealed partial class MultiplayerManager : IDisposable
         ScenarioSettingsSync.Apply(backup.Target, backup.Json);
     }
 
-    // Mirrors the main-window selection pre-start so the lobby can name it.
-    public void PublishSelectedScenario(IScenario? scenario)
+    // Mirrors the main-window selection pre-start so the lobby can name it; a strat not yet
+    // startable goes out as -1, which no start check accepts. A change voids a start already
+    // under way, so it can't go ahead on the setup it was asked with.
+    public void PublishSelectedScenario(ScenarioSelection? selection)
     {
-        if (!IsHost || Session.Started || scenario == null) return;
-        var index = Plugin.Game.Catalog.Scenarios.ToList().IndexOf(scenario);
-        if (index < 0 || index == Session.ScenarioIndex) return;
+        if (!IsHost || Session.Started || selection == null) return;
+        var index = Plugin.Game.Catalog.Scenarios.ToList().IndexOf(selection.Scenario);
+        var strat = selection.Strat ?? -1;
+        if (index < 0 || (index, strat, selection.Waymark) == (Session.ScenarioIndex, Session.SelectedAi, Session.SelectedWaymark)) return;
+        if (index != Session.ScenarioIndex) UpdateScenarioSettings(selection.Scenario);
         Session.ScenarioIndex = index;
+        Session.SelectedAi = strat;
+        Session.SelectedWaymark = selection.Waymark;
+        InvalidateStartSetup();
         BroadcastLobbyState();
+    }
+
+    private void InvalidateStartSetup()
+    {
+        startWait.Cancel();
+        if (!IsStartCheckPending) return;
+        hostStartCheck = null;
+        FinishStartCheck();
     }
 
     // Drops the peer from the roster entirely, unlike ApplyRelease.
@@ -785,13 +855,8 @@ public sealed partial class MultiplayerManager : IDisposable
         startCheckFailures.Remove(peerId);
         if (pendingStartResponses?.Remove(peerId) == true && pendingStartResponses.Count == 0)
             FinishStartCheck();
-        // A missing party member usually dooms the mechanic; Tick() broadcasts the end once
-        // ActiveScenario clears.
         if (running && Plugin.Game.World.Map.IsInInstance)
-        {
-            DiagnosticLog.Info($"[Multiplayer] Ending the run because {who} left mid-fight.");
-            Plugin.Game.Leave();
-        }
+            AbortHostRun($"{who} left during the fight.");
         BroadcastLobbyState();
     }
 
@@ -851,7 +916,7 @@ public sealed partial class MultiplayerManager : IDisposable
     private RunClockState? HostRunClock()
     {
         if (!IsHost || !running || !hostScenarioStarted || Plugin.Game.ActiveScenario is null) return null;
-        return new RunClockState(EventClockNow(), averageFrameSeconds);
+        return new RunClockState(EventClockNow(), averageFrameSeconds, hostRunId);
     }
 
     private float EventClockNow()
@@ -887,7 +952,7 @@ public sealed partial class MultiplayerManager : IDisposable
     private void AbortStart(string reason)
     {
         DiagnosticLog.Warn($"[Multiplayer] Refusing the host's start: {reason}.");
-        _ = Send(new StartAbortMessage(MyPeerId, reason));
+        _ = Send(new StartAbortMessage(MyPeerId, reason, peerRunId));
         AnnounceRunEnded($"you couldn't start: {reason}");
     }
 
@@ -899,6 +964,8 @@ public sealed partial class MultiplayerManager : IDisposable
     private string? CheckOwnStartReadiness(out string? settling)
     {
         if (Natives.Zone.StartBlockedReason(out settling) is { } blocked) return blocked;
+        if (TryResolveScenario() is IDutyScenario && !IsCombatJob(LocalClassJob))
+            return "the selected duty requires a supported combat job";
         if (MyClaimedRole is { } role && role.IsTank())
         {
             var jobId = Natives.BattleCharas.LocalPlayer.ClassJob;
@@ -913,7 +980,7 @@ public sealed partial class MultiplayerManager : IDisposable
     // silently seconds later.
     public void StartScenario(ScenarioSelection? selection)
     {
-        if (!IsHost || relay == null) return;
+        if (!IsHost || relay == null || running || IsStartCheckPending) return;
         if (!IsConnected)
         {
             DiagnosticLog.Warn("[Multiplayer] Cannot start: not connected to the relay.");
@@ -943,19 +1010,25 @@ public sealed partial class MultiplayerManager : IDisposable
                 DiagnosticLog.Warn($"[Multiplayer] Cannot start: {conflict}");
             return;
         }
+        if (PeerDebugBotRefusal(selectedScenario) is { } debugBot)
+        {
+            DiagnosticLog.Warn($"[Multiplayer] Cannot start: {debugBot}.");
+            StartCheckFailureReason = $"Cannot start: {debugBot}.";
+            LobbyChanged?.Invoke();
+            return;
+        }
         var scenarioIndex = Plugin.Game.Catalog.Scenarios.ToList().IndexOf(selectedScenario);
         Session.ScenarioIndex = scenarioIndex;
         Session.SelectedAi = strat;
         Session.SelectedWaymark = selection.Waymark;
         hostSeed = selection.Seed;
+        PublishScenarioSettings(selectedScenario);
         // ApplyClaim already rejects these; this closes the race.
         if (Session.ClaimedBy.Values.Any(IsVersionMismatched))
         {
             DiagnosticLog.Warn("[Multiplayer] Cannot start: one or more claimed players are on a different plugin build.");
             return;
         }
-        if (IsStartCheckPending) return;
-
         Natives.Zone.EndSpeedBuffs();
         if (CheckOwnStartReadiness(out var settling) is { } ownReason)
         {
@@ -979,6 +1052,15 @@ public sealed partial class MultiplayerManager : IDisposable
         RunEndReason = null;
         startCheckFailures.Clear();
         startCheckTimer = 0f;
+        var setupHash = GetStartSetupHash(selectedScenario);
+        if (setupHash is null)
+        {
+            StartCheckFailureReason = "The selected scenario, strategy, or waymarks are unavailable.";
+            LobbyChanged?.Invoke();
+            return;
+        }
+        hostStartCheck = new StartCheckMessage(++nextStartRequest, setupHash);
+        _ = Send(LobbyMessage());
         pendingStartResponses = Session.ClaimedBy.Values.Where(id => id != MyPeerId).ToHashSet();
         // Don't wait out the full timeout for someone already known gone.
         foreach (var peerId in pendingStartResponses.ToList())
@@ -988,7 +1070,7 @@ public sealed partial class MultiplayerManager : IDisposable
             pendingStartResponses.Remove(peerId);
         }
         DiagnosticLog.Info($"[Multiplayer] Start requested -- waiting on readiness from: {string.Join(", ", pendingStartResponses.Select(Session.NameOf))}.");
-        _ = Send(new StartCheckMessage());
+        _ = Send(hostStartCheck);
         LobbyChanged?.Invoke();
 
         if (pendingStartResponses.Count == 0) FinishStartCheck();
@@ -996,7 +1078,7 @@ public sealed partial class MultiplayerManager : IDisposable
 
     private void AnswerStartCheck(float deltaSeconds)
     {
-        if (startCheckReplyWaited is not { } waited) return;
+        if (startCheckReplyWaited is not { } waited || peerStartCheck is not { } check) return;
         waited += deltaSeconds;
         Natives.Zone.EndSpeedBuffs();
         var reason = CheckOwnStartReadiness(out var settling);
@@ -1007,12 +1089,18 @@ public sealed partial class MultiplayerManager : IDisposable
             return;
         }
         startCheckReplyWaited = null;
-        _ = Send(new StartCheckResponseMessage(MyPeerId, reason == null, reason));
+        peerStartCheck = null;
+        var setupHash = TryResolveScenario() is { } scenario ? GetStartSetupHash(scenario) : null;
+        if (reason is null && (setupHash is null || setupHash != check.SetupHash))
+            reason = "the scenario, settings, or party roster differ from the host";
+        _ = Send(new StartCheckResponseMessage(MyPeerId, reason == null, reason, check.RequestId, setupHash));
     }
 
     private void FinishStartCheck()
     {
         pendingStartResponses = null;
+        var check = hostStartCheck;
+        hostStartCheck = null;
         if (startCheckFailures.Count > 0)
         {
             var summary = string.Join(", ", startCheckFailures.Select(kv => $"{Session.NameOf(kv.Key)} ({kv.Value})"));
@@ -1021,8 +1109,47 @@ public sealed partial class MultiplayerManager : IDisposable
             LobbyChanged?.Invoke();
             return;
         }
+        if (check is null || TryResolveScenario() is not { } scenario || GetStartSetupHash(scenario) != check.SetupHash)
+        {
+            StartCheckFailureReason = "The scenario settings or party roster changed during the start check. Start again.";
+            LobbyChanged?.Invoke();
+            return;
+        }
         DiagnosticLog.Info("[Multiplayer] Start check passed -- starting the scenario.");
         ActuallyStartScenario();
+    }
+
+    private static bool IsCombatJob(byte job) => job != 0 && Enum.IsDefined((JobId)job);
+
+    private string? GetStartSetupHash(IScenario scenario)
+    {
+        var zone = scenario.Phase.Zone;
+        if (!scenario.SupportsMultiplayer || !NetGuard.InRange(Session.SelectedAi, scenario.AiStrats.Count)
+            || !NetGuard.InRange(Session.SelectedWaymark, zone.WaymarkPresets.Count)) return null;
+        if (scenario is IDutyScenario && (PluginBuildInfo.Checksum == "unknown"
+            || Session.ClaimedBy.Values.Any(id => !Session.Builds.TryGetValue(id, out var build) || build.Checksum != PluginBuildInfo.Checksum
+                || !IsCombatJob(Session.JobOf(id))))) return null;
+        var overrides = scenario.SettingsOverrides;
+        var settings = ScenarioSettingsSync.Serialize(overrides);
+        if (overrides is not null && (settings is null || settings != Session.ScenarioSettingsJson)) return null;
+
+        var setup = new
+        {
+            PluginBuildInfo.Version,
+            PluginBuildInfo.Checksum,
+            Scenario = scenario.FullName(),
+            Strategy = scenario.AiStrats[Session.SelectedAi].Name,
+            Region = scenario.AiStrats[Session.SelectedAi].Group,
+            RunKind = scenario is IDutyScenario ? "duty" : "mechanic",
+            Session.SelectedAi,
+            Session.SelectedWaymark,
+            Markers = zone.WaymarkPresets[Session.SelectedWaymark].Markers.OrderBy(m => m.Slot)
+                .Select(m => new { m.Slot, m.Offset.X, m.Offset.Y, m.Offset.Z }),
+            Settings = settings,
+            Seats = Session.ClaimedBy.OrderBy(s => s.Key)
+                .Select(s => new { Role = s.Key, Player = s.Value, Job = Session.JobOf(s.Value), DebugBot = Session.DebugBots.Contains(s.Value) }),
+        };
+        return Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(setup)));
     }
 
     private void ActuallyStartScenario()
@@ -1041,6 +1168,7 @@ public sealed partial class MultiplayerManager : IDisposable
         aiReplayStateSent = false;
         endSentReturnedToInn = false;
         hostScenarioStarted = false;
+        BeginHostActionRun();
         var nowMs = NowMs;
         foreach (var peerId in Session.ClaimedBy.Values)
             if (peerId != MyPeerId)
@@ -1057,10 +1185,12 @@ public sealed partial class MultiplayerManager : IDisposable
         var p = new RunScenarioParams(scenario, new LobbyPartyProvider(this, isPeer: false), Session.SelectedAi, Session.SelectedWaymark, hostSeed ?? NextSeed());
         hostRunParams = p;
         pendingEntered = networkRoles.Select(r => Session.ClaimedBy[r]).ToHashSet();
+        hostCombatStats = null;
+        enteredCombatStats.Clear();
         enterTimer = 0f;
         hostStageSetFor = null;
         recorder ??= PacketRecorder.Install();
-        _ = Send(new EnterMessage());
+        _ = Send(new EnterMessage(hostRunId));
         var zone = scenario.Phase.Zone;
         if (Plugin.Game.Zone == zone && Plugin.Game.Mode == SessionMode.Host)
             Plugin.Game.PrepareRun(p, OnHostStageSet);
@@ -1084,6 +1214,7 @@ public sealed partial class MultiplayerManager : IDisposable
         }
         recorder?.TagSeats(Plugin.Game.World.Party);
         TagBotSeats();
+        hostCombatStats = Natives.Zone.SyncedCombatStats();
         hostStageSetFor = 0f;
     }
 

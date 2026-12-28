@@ -21,4 +21,6 @@ public sealed class FruP1FatebreakerStateOverrides
 
     // For a run that has to reach the later mechanics whatever the party's damage.
     public uint? BossMaxHp { get; set; }
+
+    public FruPracticeResources? StartingResources { get; set; }
 }

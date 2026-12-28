@@ -1,6 +1,7 @@
 using System.Globalization;
 using AnoMech.Core.Game;
 using AnoMech.Core.Game.Party;
+using AnoMech.Multiplayer;
 using AnoMech.Scenarios;
 
 namespace AnoMech.Tests;
@@ -18,7 +19,12 @@ public class ResultMarkTests
         from scenario in ScenarioCatalog.Create().Scenarios.Where(s => s.SupportsMultiplayer)
         select new TestCaseData(scenario.GetType()).SetArgDisplayNames(scenario.FullName());
 
-    [TestCaseSource(nameof(Scenarios))]
+    // Bot peers need the scenario to replay its Ai on the peer (IMultiplayerReplayable).
+    private static IEnumerable<TestCaseData> BotPeerScenarios() =>
+        from scenario in ScenarioCatalog.Create().Scenarios.Where(s => s.SupportsMultiplayer && MultiplayerManager.ReplaysOnPeers(s))
+        select new TestCaseData(scenario.GetType()).SetArgDisplayNames(scenario.FullName());
+
+    [TestCaseSource(nameof(BotPeerScenarios))]
     public void EveryPlayerSeesEveryPlayersSuccessMark(Type scenarioType)
     {
         var run = Play(scenarioType, bots: true);

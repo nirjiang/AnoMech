@@ -39,8 +39,9 @@ public class LinkInterruptionTests
     // A peer's run clock against the host's: on it, or ahead by its poses' delay.
     private const double ClockBehind = 0.05, ClockAhead = 0.25;
 
+    // Bot peers: only a scenario that replays its Ai on the peer (IMultiplayerReplayable).
     private static List<Type> Scenarios() =>
-        ScenarioCatalog.Create().Scenarios.Where(s => s.SupportsMultiplayer).Select(s => s.GetType()).ToList();
+        ScenarioCatalog.Create().Scenarios.Where(s => s.SupportsMultiplayer && MultiplayerManager.ReplaysOnPeers(s)).Select(s => s.GetType()).ToList();
 
     // ── Every kind of message ───────────────────────────────────────────────
 
@@ -135,7 +136,7 @@ public class LinkInterruptionTests
     // ── Random breaks ───────────────────────────────────────────────────────
 
     private static IEnumerable<TestCaseData> RandomBreaks() =>
-        from scenario in ScenarioCatalog.Create().Scenarios.Where(s => s.SupportsMultiplayer)
+        from scenario in ScenarioCatalog.Create().Scenarios.Where(s => s.SupportsMultiplayer && MultiplayerManager.ReplaysOnPeers(s))
         from seed in Enumerable.Range(0, 4)
         select new TestCaseData(scenario.GetType(), seed).SetArgDisplayNames(scenario.FullName(), seed == 0 ? "no breaks" : $"breaks {seed}");
 

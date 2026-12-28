@@ -1,4 +1,6 @@
+using AnoMech.Core.Game;
 using AnoMech.Core.Game.Party;
+using AnoMech.Scenarios.Fru;
 using AnoMech.Scenarios;
 using AnoMech.Scenarios.Fru.P4CrystallizeTime;
 using static AnoMech.Core.Game.Party.PartyRole;
@@ -26,6 +28,31 @@ namespace AnoMech.Tests;
 //   69.0  Akh Morn: MT alone at (-9.3,0.1).
 public class FruP4CrystallizeTimeScenarioTests
 {
+    [TestCase(typeof(FruP4CrystallizeTimeScenario), true)]
+    [TestCase(typeof(FruP4CrystallizeTimeJpScenario), true)]
+    [TestCase(typeof(FruP4CrystallizeTimeScenario), false)]
+    [TestCase(typeof(FruP4CrystallizeTimeJpScenario), false)]
+    public void FragmentBreakIsReportedOncePerPracticeRunOnlyWhenKeepGoingIsOn(Type scenario, bool keepGoing)
+    {
+        using var duty = new DutyHarness(scenario);
+        Plugin.Config.KeepGoingAfterHits = keepGoing;
+        duty.Start();
+        void CheckFragment()
+        {
+            var fragment = duty.Enemies(BNpcBaseId.FragmentOfFate).Single();
+            var hit = new ActionResolved(FruActions.DarkEruption, duty.Player, default, [], [fragment], [], 0f);
+            duty.Scenario.OnActionResolved(hit);
+            duty.Scenario.OnActionResolved(hit);
+            Assert.That(duty.Game.LastRun!.Issues, Has.Count.EqualTo(keepGoing ? 1 : 2));
+            duty.Game.World.ReportMistake("next mechanic");
+            Assert.That(duty.Game.LastRun.Issues.Last().Description, Is.EqualTo("next mechanic"));
+        }
+        CheckFragment();
+        duty.Game.StartScenario(duty.Params(22));
+        duty.Frame();
+        CheckFragment();
+    }
+
     private static NegativeRun<FruP4CrystallizeTimeScenario> Crystallize(PartyRole player)
         => Negative<FruP4CrystallizeTimeScenario>(player)
             .Overrides<FruP4CrystallizeTimeStateOverrides>(o =>

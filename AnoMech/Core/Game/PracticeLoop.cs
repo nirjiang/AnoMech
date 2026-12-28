@@ -20,6 +20,7 @@ public sealed class PracticeLoop
         game.RunFinished += OnRunFinished;
         game.PartyMemberKilled += OnPartyMemberKilled;
         game.MechanicFailed += _ => EndStreak();
+        game.PracticeHit += EndStreak;
     }
 
     private void OnRunStarted(RunScenarioParams p, bool local)

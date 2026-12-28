@@ -208,7 +208,126 @@ public static class FruActions
         Timing = new() { DamageDelay = 0.64f },
     };
 
+    // -- P2 Usurper of Frost --
+
+    // The slaps' bars are the sheet's less ActionEffectOffset, as in the 33 pairs of the 7.58 replays;
+    // DamageDelay adds the offset to their median ActionEffect-to-EffectResult time.
+    public static readonly EnemyAction QuadrupleSlapFirst = new(ActionId.QuadrupleSlapFirst)
+    {
+        Cast = new() { AnimationLock = 1.6f },
+        Effects = [Damage(TankBuster), ApplyStatus(StatusId.PhysicalVulnerabilityUpDispellable, 15f)],
+        Timing = new() { DamageDelay = 1.07f },
+    };
+
+    // UNVERIFIED: the mitigation a tank still holding the first slap's vuln needs; an invuln covers it.
+    public static readonly EnemyAction QuadrupleSlapSecond = new(ActionId.QuadrupleSlapSecond)
+    {
+        Cast = new() { AnimationLock = 3.1f },
+        Effects = [Damage(VulnerableTo(StatusId.PhysicalVulnerabilityUpDispellable, requiredMitigation: 0.30f), TankBuster)],
+        Timing = new() { DamageDelay = 1.1f },
+    };
+
+    public static readonly EnemyAction HallowedRayCast = new(ActionId.HallowedRayCast)
+    {
+        Cast = new() { CastSecondsOverride = 4.7f, AnimationLock = 0.4f, IncludeCasterInEffectTargets = true },
+    };
+
+    // The 7.58 replays have survivors with six and seven targets. The minimum is unverified.
+    public static readonly EnemyAction HallowedRay = new(ActionId.HallowedRay)
+    {
+        Cast = new() { AnimationLock = 3.1f, AnimateOnCaster = true },
+        Effects = [Damage(VulnToMagic, split: Stack(4))],
+    };
+
+    public static readonly EnemyAction ReflectedScytheKick = ScytheKick with { ActionId = ActionId.ReflectedScytheKick };
+    public static readonly EnemyAction ReflectedScytheKickCast = ScytheKick with { ActionId = ActionId.ReflectedScytheKickCast };
+
+    public static readonly EnemyAction AbsoluteZero = new(ActionId.AbsoluteZero)
+    {
+        Effects = [Damage()],
+    };
+
+    // -- P2 intermission --
+
+    public static readonly EnemyAction AbsoluteZeroHit = new(ActionId.AbsoluteZeroHit)
+    {
+        Effects = [Damage()],
+    };
+
+    public static readonly EnemyAction AbsoluteZeroEnrage = new(ActionId.AbsoluteZeroEnrage)
+    {
+        Effects = [Damage(Lethal)],
+        Timing = new() { DamageDelay = 0.3f },
+        DeathExplanation = "the Usurper was above 20% HP",
+    };
+
+    // The replay applies Deep Freeze with the knockback and removes it 16.47s after release.
+    public static readonly EnemyAction SwellingFrost = new(ActionId.SwellingFrost)
+    {
+        Effects = [Knockback(KnockbackId.SwellingFrost), ApplyStatus(StatusId.SwellingFrostFreeze, 15.75f, delayToEffectResult: true)],
+        Timing = new() { DamageDelay = 0.7f },
+    };
+
+    public static readonly EnemyAction SinboundBlizzard = new(ActionId.SinboundBlizzard)
+    {
+        Area = new() { Size = MathF.PI / 18f },
+        Effects = [Damage()],
+    };
+
+    public static readonly EnemyAction HiemalStorm = new(ActionId.HiemalStormHit)
+    {
+        Effects = [Damage()],
+    };
+
+    public static readonly EnemyAction HiemalRay = new(ActionId.HiemalRay)
+    {
+        Cast = new() { FaceTarget = false },
+        Effects = [Damage()],
+    };
+
+    public static readonly EnemyAction EndlessIceAge = new(ActionId.EndlessIceAge)
+    {
+        Effects = [Damage(Lethal)],
+        Timing = new() { DamageDelay = 0.3f },
+        DeathExplanation = "the Ice Veil outlasted its cast",
+    };
+
     // -- P3 --
+
+    public static readonly EnemyAction OracleAutoAttack = new(ActionId.OracleAutoAttack)
+    {
+        Cast = new() { FaceTarget = false },
+        Effects = [Damage()],
+    };
+
+    // The replays' hit sets HP to 1, deals no damage and keeps shields. Its 1-HP EffectResults follow
+    // the ActionEffect by 0.732-1.189s (median 0.98s).
+    public static readonly EnemyAction HellsJudgment = new(ActionId.HellsJudgment)
+    {
+        Cast = new() { AnimationLock = 3.1f },
+        Effects = [SetHp(1)],
+        Timing = new() { DamageDelay = CastSpec.ActionEffectOffset + 0.98f },
+    };
+
+    // UNVERIFIED: the cone's width, and how few in it kills.
+    public static readonly EnemyAction BlackHalo = new(ActionId.BlackHalo)
+    {
+        Area = new() { Size = MathF.PI / 4f },
+        Effects = [Damage(TankBuster, split: Stack(2))],
+    };
+
+    // Memory's End's own row is the bar alone: the replays' hit follows it as one of these two.
+    public static readonly EnemyAction MemorysEndHit = new(ActionId.MemorysEndHit)
+    {
+        Effects = [Damage()],
+    };
+
+    public static readonly EnemyAction MemorysEndEnrage = new(ActionId.MemorysEndEnrage)
+    {
+        Effects = [Damage(Lethal)],
+        Timing = new() { DamageDelay = 0.3f },
+        DeathExplanation = "the Oracle was at 20% HP or above",
+    };
 
     public static readonly EnemyAction UltimateRelativity = new(ActionId.UltimateRelativity)
     {

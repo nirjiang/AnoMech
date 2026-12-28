@@ -76,16 +76,17 @@ public sealed class FruP5ParadiseRegainedJpScenario : IScenario, IScenarioRegion
             pandora?.SetTarget(world.Party.Get(PartyRole.MainTank), follow: false);
         });
 
-        world.Events.Add(30.35f, () => pandora?.Cast(ActionId.PolarizingStrikes, animationLock: 2.1f));
+        var earlier = state.PolarizingEarlier;
+        world.Events.Add(30.35f - earlier, () => pandora?.Cast(ActionId.PolarizingStrikes, animationLock: 2.1f));
         for (var round = 0; round < 4; round++)
         {
             var r = round;
-            world.Events.Add(LinesAt(r) - 0.1f, () => AimLines(r));
-            world.Events.Add(LinesAt(r), () => CastLines(r));
-            if (r < 3) world.Events.Add(PathsCastAt(r), () => pandora?.Cast(ActionId.PolarizingPaths, animationLock: 2.1f));
-            world.Events.Add(EchoAt(r), () => Echo(r));
+            world.Events.Add(LinesAt(r) - earlier - 0.1f, () => AimLines(r));
+            world.Events.Add(LinesAt(r) - earlier, () => CastLines(r));
+            if (r < 3) world.Events.Add(PathsCastAt(r) - earlier, () => pandora?.Cast(ActionId.PolarizingPaths, animationLock: 2.1f));
+            world.Events.Add(EchoAt(r) - earlier, () => Echo(r));
         }
-        world.Events.Add(49.45f, () => BattleTalk(0x29, GaiaBattleTalk));
+        world.Events.Add(49.45f - earlier, () => BattleTalk(0x29, GaiaBattleTalk));
     }
 
     public void Tick(float delta, float elapsed)

@@ -1,4 +1,5 @@
 using AnoMech.Core.Game.Party;
+using AnoMech.Multiplayer;
 using AnoMech.Scenarios;
 
 namespace AnoMech.Tests;
@@ -15,7 +16,7 @@ public class FallingBehindTests
     private const double LimitSeconds = 10, PingSeconds = 2;
 
     private static IEnumerable<TestCaseData> Scenarios() =>
-        from scenario in ScenarioCatalog.Create().Scenarios.Where(s => s.SupportsMultiplayer)
+        from scenario in ScenarioCatalog.Create().Scenarios.Where(s => s.SupportsMultiplayer && MultiplayerManager.ReplaysOnPeers(s))
         select new TestCaseData(scenario.GetType()).SetArgDisplayNames(scenario.FullName());
 
     [TestCaseSource(nameof(Scenarios))]

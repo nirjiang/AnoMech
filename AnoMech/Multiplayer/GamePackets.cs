@@ -52,11 +52,20 @@ internal static class PacketActor
 [JsonDerivedType(typeof(HatersPacket), "haters")]
 [JsonDerivedType(typeof(WeatherPacket), "weather")]
 [JsonDerivedType(typeof(AfflictionsPacket), "afflictions")]
+[JsonDerivedType(typeof(BgmPacket), "bgm")]
 public abstract record GamePacket
 {
     // The seat whose own client showed this already, its player's own action: that client skips it.
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public PartyRole? ShownBy { get; init; }
+
+    // With ShownBy: the one thing of its action that seat's client takes from the host, the ledger's
+    // effect with its damage and the confirmations that name it. Everything else of it stays skipped.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool ReleasedToSeat { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool AnswerOnly { get; init; }
 }
 
 // Positions and rotations are world space, as the natives take them.
@@ -64,7 +73,10 @@ public sealed record SpawnNpcPacket(
     uint Actor, uint BNpcBaseId, uint NameId, byte Level, bool Targetable, EnemyListMode EnemyList, SpawnVisibility Visibility,
     uint ModelCharaId, byte? InitialModeAttributeFlags, uint? DisplayFlags, bool Engaged, uint LayoutId, bool IsHostile,
     float X, float Y, float Z, float Rotation, byte ModelState, byte ModelScale, NpcAppearance? Appearance, List<SpawnStatus>? Statuses)
-    : GamePacket;
+    : GamePacket
+{
+    public uint Generation { get; init; }
+}
 
 public sealed record SpawnObjPacket(
     uint Actor, uint EObjId, sbyte ObjectIndex, byte TargetableStatus, bool Hidden, uint EntityId, uint LayoutId, uint EventId,
@@ -83,15 +95,21 @@ public sealed record CastPacket(
     uint Actor, uint ActionId, ActionType ActionType, float CastTime, float OmenDelay, bool Interruptible, float Rotation,
     float X, float Y, float Z, uint Target, uint Ballista) : GamePacket;
 
-// Sequence is the host's global one, which its EffectResults name.
+// Sequence is the host's global one, which its EffectResults name. SourceSequence: the request of the
+// seat's own client this answers, which only that client reads (see ReleasedToSeat).
 public sealed record EffectPacket(
     uint Actor, uint Sequence, uint ActionId, ActionType ActionType, float AnimationLock, ushort SpellId, byte AnimationVariation,
-    byte Flags, float Rotation, float X, float Y, float Z, uint AnimationTarget, List<EffectTargetPacket>? Targets, uint Ballista) : GamePacket;
+    byte Flags, float Rotation, float X, float Y, float Z, uint AnimationTarget, List<EffectTargetPacket>? Targets, uint Ballista,
+    ushort SourceSequence = 0) : GamePacket;
 
 public sealed record EffectTargetPacket(uint Target, List<ActionEffectEntry>? Effects);
 
-// Health is on the host's scale, MaxHealth that actor's maximum on the host.
-public sealed record EffectResultPacket(uint Actor, uint Sequence, byte TargetIndex, uint Health, uint MaxHealth) : GamePacket;
+// Health is on the host's scale, MaxHealth that actor's maximum on the host. Target: the actor the result
+// names when Actor's HP confirms another's entry (IBattleCharaProxy.ReceiveEffectResult); None for Actor.
+// ClearedSlot: the status slot a Full EffectResult clears; null for the Basic one. Status: what it writes
+// there instead, its Source an actor.
+public sealed record EffectResultPacket(uint Actor, uint Sequence, byte TargetIndex, uint Health, uint MaxHealth,
+    uint Target = PacketActor.None, byte? ClearedSlot = null, StatusSlotPacket? Status = null) : GamePacket;
 
 // An argument that names an actor goes as ArgActor, at Args[ArgIndex]. OwnerOnly: an ActorControlSelf
 // only the seat's own client acts on.
@@ -119,6 +137,9 @@ public sealed record HaterPacket(uint Actor, byte Enmity);
 
 // AfterLoad: IZoneControl.ApplyWeather, which waits for a fresh load to settle.
 public sealed record WeatherPacket(byte WeatherId, float Transition, bool AfterLoad) : GamePacket;
+
+// SimWorld.ChangeScenarioBgm's track, from its start.
+public sealed record BgmPacket(ushort BgmId) : GamePacket;
 
 // The server's PlayerStateFlags for a seat's own client: the host computes it from the statuses
 // it holds on that seat, as SimPlayer does for the local player.
