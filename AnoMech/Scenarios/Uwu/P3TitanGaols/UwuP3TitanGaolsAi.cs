@@ -9,9 +9,10 @@ using AnoMech.Core.SimObjects;
 
 namespace AnoMech.Scenarios.Uwu.P3TitanGaols;
 
-public sealed class UwuP3TitanGaolsAi : IScenarioAi<UwuP3TitanGaolsState>
+public sealed class UwuP3TitanGaolsAi(bool jp = false) : IScenarioAi<UwuP3TitanGaolsState>
 {
-    public string Name => "Zeal / The Balance";
+    string IScenarioAi.Group => jp ? "JP · PF" : "NA";
+    public string Name => jp ? "新みんとっと" : "Zeal / The Balance";
 
     private const float GroupSpread = 0.5f;
     private const float UpheavalStandOff = 3.8f;
@@ -24,18 +25,23 @@ public sealed class UwuP3TitanGaolsAi : IScenarioAi<UwuP3TitanGaolsState>
     public void Run(UwuP3TitanGaolsState stateParam, SimWorld world)
     {
         state = stateParam;
+        if (jp)
+            state.FixSurvivors([PartyRole.CasterDps, PartyRole.RegenHealer, PartyRole.ShieldHealer], PartyRole.MainTank);
         var ai = new AiManager(world);
 
         ai.Move(0f, () => TankAndParty(new Vector2(0f, 5.5f), new Vector2(0f, -5f)));
         ai.Move(3.8f, () => Group(OppositeFirstJump(13.5f)), arrivalTime: 8.67f);
         ai.Move(9.0f, () => Group(state.FromJumpFrame(new Vector2(14f - UpheavalStandOff, 0f)), 0.1f), jitter: 0f, arrivalTime: 13.1f);
         ai.Move(13.1f, () => Group(UpheavalStandingSpot(), 0.1f), jitter: 0f, arrivalTime: 16.85f);
-        ai.Automarker(19.31f, MarkTheGaolsInOrder);
-        ai.Automarker(31.0f, () => []);
+        if (!jp)
+        {
+            ai.Automarker(19.31f, MarkTheGaolsInOrder);
+            ai.Automarker(31.0f, () => []);
+        }
         ai.Move(19.8f, JailedBesideTheirGaolSpotsOutOfTheLandslide, jitter: 0f);
-        ai.Move(19.8f, StackOnTheAxisToBaitTheLandslide, jitter: 0f, arrivalTime: 21.49f);
+        ai.Move(19.8f, jp ? BaitDiagonally : StackOnTheAxisToBaitTheLandslide, jitter: 0f, arrivalTime: 21.49f);
         ai.Move(21.6f, () => PartyTo(new Vector2(-0.8f, -6.1f), withGaolTargets: false), jitter: 0f, arrivalTime: 23.69f);
-        ai.Move(21.6f, () => MainTankTo(new Vector2(-11f, -5f * state.SafeSide)), arrivalTime: 23.69f);
+        ai.Move(21.6f, () => MainTankTo(new Vector2(-11f, jp ? 0 : -5f * state.SafeSide)), arrivalTime: 23.69f);
         ai.Move(23.70f, JailedIntoTheChain, jitter: 0.5f, arrivalTime: 24.26f);
         ai.Move(23.75f, StackOnTheAxisToBaitTheLandslide, jitter: 0f, arrivalTime: 25.95f);
         ai.Move(26.05f, () => BaitersTo(new Vector2(-8f, -6f * state.SafeSide)), jitter: 0f, arrivalTime: 27.76f);
@@ -104,6 +110,8 @@ public sealed class UwuP3TitanGaolsAi : IScenarioAi<UwuP3TitanGaolsState>
 
     private IAiMove MainTankTo(Vector2 jumpFrameSpot) => Only(PartyRole.MainTank, state.FromJumpFrame(jumpFrameSpot));
 
+    private IAiMove BaitDiagonally() => BaitersTo(new Vector2(-11f, -4f * state.SafeSide));
+
     private IAiMove StackOnTheAxisToBaitTheLandslide() => BaitersTo(new Vector2(-11f, 0f));
 
     private IAiMove BaitersTo(Vector2 jumpFrameSpot)
@@ -117,7 +125,7 @@ public sealed class UwuP3TitanGaolsAi : IScenarioAi<UwuP3TitanGaolsState>
 
     private Vector2 BesideGaolSpot(int order) => state.FromJumpFrame(order switch
     {
-        0 => new Vector2(5.5f, 3.5f * state.SafeSide),
+        0 => new Vector2(5.5f, (jp ? 2f : 3.5f) * state.SafeSide),
         1 => new Vector2(0f, 3.8f * state.SafeSide),
         _ => new Vector2(-6.7f, 3.8f * state.SafeSide),
     });

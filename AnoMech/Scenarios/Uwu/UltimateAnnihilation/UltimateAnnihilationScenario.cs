@@ -16,7 +16,7 @@ public sealed class UltimateAnnihilationScenario : IScenario
 {
     public string Name => "Ultimate Annihilation";
     public IPhase Phase => UwuZone.Ultima;
-    public IReadOnlyList<IScenarioAi> AiStrats => [new UltimateAnnihilationAi()];
+    public IReadOnlyList<IScenarioAi> AiStrats => [new UltimateAnnihilationAi(), new UltimateAnnihilationAi(jp: true)];
     public void DrawSettings() => settingsWindow.Draw();
     public object SettingsOverrides => settingsWindow.Overrides;
 
@@ -55,7 +55,7 @@ public sealed class UltimateAnnihilationScenario : IScenario
     private SimEnemy? ifrit;
     private SimEnemy? titan;
     private readonly List<SimEnemy> unpoppedOrbs = [];
-    private readonly Dictionary<SimEnemy, int> orbSoakersNeeded = [];
+    private readonly Dictionary<SimEnemy, (int Minimum, PartyRole[]? Assigned)> orbSoakersNeeded = [];
 
     public void RunInstanceEvents(SimWorld instanceWorld)
     {
@@ -76,8 +76,8 @@ public sealed class UltimateAnnihilationScenario : IScenario
         unpoppedOrbs.Clear();
         orbSoakersNeeded.Clear();
 
-        if (selectedAi is { } idx && idx < AiStrats.Count)
-            ((IScenarioAi<UltimateAnnihilationState>)AiStrats[idx]).Run(state, world);
+        var ai = selectedAi is >= 0 && selectedAi < AiStrats.Count ? (UltimateAnnihilationAi)AiStrats[selectedAi.Value] : null;
+        ai?.Run(state, world);
 
         world.Events.Add(0f, () => utils.SpawnArenaFloor());
         world.Events.Add(0f, SpawnBosses);
@@ -103,7 +103,7 @@ public sealed class UltimateAnnihilationScenario : IScenario
         world.Events.Add(18.93f, () => titan?.PlayActionTimeline(ActionTimelineId.WarpStart));
         world.Events.Add(19.34f, FlamingCrush);
         world.Events.Add(20.32f, () => WeightOfTheLand(snapshotAt: 23.02f));
-        world.Events.Add(20.80f, () => SpawnOrb(soakers: 2));
+        world.Events.Add(20.80f, () => SpawnOrb(2, ai?.OrbSoakers(1)));
         world.Events.Add(21.43f, InfernoHowl);
         world.Events.Add(22.50f, ResolveMesohigh);
         world.Events.Add(24.29f, () => Get(state.SearingWindTarget)?.AddStatus(StatusId.SearingWind, 30f, sourceObject: ifrit?.GameObjectId ?? default));
@@ -111,7 +111,7 @@ public sealed class UltimateAnnihilationScenario : IScenario
         world.Events.Add(24.60f, () => garuda?.PlayActionTimeline(ActionTimelineId.WarpStart2));
         world.Events.Add(25.57f, () => ifrit?.SetPosition(IfritCorner));
         utils.FeatherRain(() => garuda, 24.60f, 26.11f, onTargeted: at => AddPuddle(at, FeatherRainRadius, 26.81f));
-        world.Events.Add(26.78f, () => SpawnOrb(soakers: 2));
+        world.Events.Add(26.78f, () => SpawnOrb(2, ai?.OrbSoakers(2)));
         world.Events.Add(27.10f, () => titan?.PlayActionTimeline(ActionTimelineId.WarpEnd));
         world.Events.Add(28.65f, () => ifrit?.Cast(Actions.CrimsonCyclone));
         world.Events.Add(29.36f, SearingWind);
@@ -120,7 +120,7 @@ public sealed class UltimateAnnihilationScenario : IScenario
         world.Events.Add(30.53f, UltimaSelf);
         utils.LandslideLines(() => titan, 32.44f, LandslideType.Awaken);
         world.Events.Add(32.75f, () => garuda?.PlayActionTimeline(ActionTimelineId.WarpEnd));
-        world.Events.Add(32.82f, () => SpawnOrb(soakers: 1));
+        world.Events.Add(32.82f, () => SpawnOrb(1, ai?.OrbSoakers(3)));
         world.Events.Add(33.77f, CrimsonCycloneAwaken);
         world.Events.Add(34.48f, EyeOfTheStorm);
         world.Events.Add(34.84f, TetherMesohigh);
@@ -128,7 +128,7 @@ public sealed class UltimateAnnihilationScenario : IScenario
         world.Events.Add(36.57f, () => titan?.PlayActionTimeline(ActionTimelineId.WarpStart));
         world.Events.Add(36.67f, UltimaSelf);
         world.Events.Add(38.71f, () => ultima?.Cast(Actions.TankPurge));
-        world.Events.Add(38.83f, () => SpawnOrb(soakers: 1));
+        world.Events.Add(38.83f, () => SpawnOrb(1, ai?.OrbSoakers(4)));
         world.Events.Add(39.92f, ResolveMesohigh);
         world.Events.Add(41.39f, SearingWind);
         world.Events.Add(42.01f, () => garuda?.PlayActionTimeline(ActionTimelineId.WarpStart2));
@@ -156,8 +156,18 @@ public sealed class UltimateAnnihilationScenario : IScenario
     public void OnActionResolved(ActionResolved resolved)
     {
         if (resolved.Action != Actions.Aetheroplasm) return;
-        if (resolved.Caster is SimEnemy orb && orbSoakersNeeded.Remove(orb, out var needed) && resolved.Hits.Count < needed)
-            world.Fail($"An orb went off with {resolved.Hits.Count} in it; it needs {needed}");
+        if (resolved.Caster is SimEnemy orb && orbSoakersNeeded.Remove(orb, out var needed))
+        {
+            if (needed.Assigned is { } roles)
+            {
+                if (resolved.Hits.Count != roles.Length || roles.Any(role => !resolved.Hits.Contains(Get(role)!)))
+                    world.Fail($"Orb requires exactly {string.Join(", ", roles)}");
+                else if (roles.Length == 1 && !UltimateAnnihilationAi.CoveredForSoloOrb(party))
+                    world.Fail("Mitigate the solo orbs before taking the second orb");
+            }
+            else if (resolved.Hits.Count < needed.Minimum)
+                world.Fail($"An orb went off with {resolved.Hits.Count} in it; it needs {needed.Minimum}");
+        }
         foreach (var hit in resolved.Hits)
             world.Events.Add(OrbTetherAfterPop, () => world.Tether(hit, ultima, TetherId.Aetheroplasm, OrbTetherSeconds));
     }
@@ -289,12 +299,12 @@ public sealed class UltimateAnnihilationScenario : IScenario
             ifrit?.CastFromHelper(Actions.CrimsonCycloneAwaken, at: from);
     }
 
-    private void SpawnOrb(int soakers)
+    private void SpawnOrb(int soakers, PartyRole[]? assigned)
     {
         if (SpawnEnemy(BNpcBaseId.Aetheroplasm, BNpcNameId.Aetheroplasm, BNpcLayoutId.Aetheroplasm, new Placement(OrbSpawn, 0f), false, true,
                 EnemyListMode.Never, displayFlags: 0x40008) is not { } orb) return;
         state.UnpoppedOrbs++;
-        orbSoakersNeeded[orb] = soakers;
+        orbSoakersNeeded[orb] = (soakers, assigned);
         world.Events.Add(OrbArming, () => unpoppedOrbs.Add(orb));
         world.Events.Add(OrbChaseAfter, () => ChaseRandomPlayer(orb));
         world.Events.Add(OrbBurstAfter, () => PopOrb(orb));

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Frozen;
 using System.Collections.Generic;
+using System.Linq;
 using System.Numerics;
 using AnoMech.Core.Game;
 using AnoMech.Core.SimObjects;
@@ -19,6 +20,14 @@ public class UwuConstants
         new(WaymarkSlot.Two, new Vector3(6, 0, -19)),
         new(WaymarkSlot.Three, new Vector3(0, 0, 0)),
         new(WaymarkSlot.Four, new Vector3(-13, 0, -13)),
+    ];
+
+    public static IReadOnlyList<Waymark> JpWaymarks =>
+    [
+        .. StandardWaymarks.Take(4),
+        new(WaymarkSlot.One, Vector3.Zero),
+        new(WaymarkSlot.Two, new Vector3(0, 0, -19)),
+        new(WaymarkSlot.Three, new Vector3(13.4f, 0, -13.4f)),
     ];
 
     public static IReadOnlyList<Waymark> StandardWaymarks =>

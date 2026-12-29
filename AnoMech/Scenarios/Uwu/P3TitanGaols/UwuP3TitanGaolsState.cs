@@ -16,9 +16,9 @@ public sealed class UwuP3TitanGaolsState
 
     public float FirstJumpBearing { get; }
     public int SafeSide { get; }
-    public IReadOnlyList<PartyRole> GaolTargets { get; }
-    public PartyRole FirstLandslideBait { get; }
-    public PartyRole SecondLandslideBait { get; }
+    public IReadOnlyList<PartyRole> GaolTargets { get; private set; }
+    public PartyRole FirstLandslideBait { get; private set; }
+    public PartyRole SecondLandslideBait { get; private set; }
 
     public HashSet<PartyRole> Jailed { get; } = [];
 
@@ -39,6 +39,12 @@ public sealed class UwuP3TitanGaolsState
         var rolledSecondBait = landslideBaits[rng.Next(landslideBaits.Length)];
         FirstLandslideBait = overrides?.FirstLandslideBait ?? rolledFirstBait;
         SecondLandslideBait = overrides?.SecondLandslideBait ?? rolledSecondBait;
+    }
+
+    internal void FixSurvivors(IReadOnlyList<PartyRole> prisoners, PartyRole bait)
+    {
+        GaolTargets = prisoners;
+        FirstLandslideBait = SecondLandslideBait = bait;
     }
 
     public IReadOnlyList<Vector3> UpheavalBombs =>

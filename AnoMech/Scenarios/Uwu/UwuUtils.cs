@@ -85,8 +85,8 @@ public class UwuUtils(SimWorld world)
         });
     }
 
-    public void EruptionPuddle(Func<SimEnemy?> getCaster, Func<SimCharacter?> getBait, float castOffset)
-        => world.Events.Add(castOffset, () => CastOnLocation(getCaster(), UwuActions.EruptionPuddle, getBait()!.Position));
+    public void EruptionPuddle(Func<SimEnemy?> getCaster, Func<SimCharacter?> getBait, float castOffset, EnemyAction? action = null)
+        => world.Events.Add(castOffset, () => CastOnLocation(getCaster(), action ?? UwuActions.EruptionPuddle, getBait()!.Position));
 
     // Retail's location casts carry a north rotation; their helpers cast from wherever they stand,
     // which the pool can't do, so it stands them on the location.

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
+using AnoMech.Core.EnemyActions;
 using AnoMech.Core.Game;
 using AnoMech.Core.Game.Ai;
 using AnoMech.Core.Game.Party;
@@ -19,7 +20,7 @@ public class UltimateSuppressionScenario : IMultiplayerReplayable
     public string Name => "Ultimate Suppression";
     public IPhase Phase => UwuZone.Ultima;
     public bool SupportsMultiplayer => true;
-    public IReadOnlyList<IScenarioAi> AiStrats => [new UltimateSuppressionAi()];
+    public IReadOnlyList<IScenarioAi> AiStrats => [new UltimateSuppressionAi(), new UltimateSuppressionAi(jp: true)];
     public void DrawSettings() => settingsWindow.Draw();
     public object SettingsOverrides => settingsWindow.Overrides;
 
@@ -48,6 +49,7 @@ public class UltimateSuppressionScenario : IMultiplayerReplayable
     private float? razorPlumesCircling;
     private Dictionary<SimEnemy, Placement> razorPlumes = new();
     private bool razorPlumesDamage;
+    private bool tankLimitBreak;
     private readonly HashSet<SimEnemy> razorPlumesFired = [];
 
     // The arena reveal is fixed-time and independent of this run's randomization, so it belongs
@@ -71,13 +73,19 @@ public class UltimateSuppressionScenario : IMultiplayerReplayable
         state = new(world.Rng, party, settingsWindow.Overrides);
         LastState = state;
 
+        var ai = selectedAi is >= 0 && selectedAi < AiStrats.Count ? (UltimateSuppressionAi)AiStrats[selectedAi.Value] : null;
+        tankLimitBreak = ai?.Group == "JP · PF";
+        if (tankLimitBreak)
+        {
+            world.Events.Add(12.08f, () => party.LimitBreak.Set(3));
+            world.Events.Add(19.65f, () => party.LimitBreak.Set(3));
+        }
         razorPlumesDamage = false;
         razorPlumesFired.Clear();
         razorPlumesCircling = null;
         DespawnRazorPlumes();
 
-        if (selectedAi is { } idx && idx < AiStrats.Count)
-            ((IScenarioAi<UltimateSuppressionState>)AiStrats[idx]).Run(state, world);
+        ai?.Run(state, world);
 
         Init();
         Arena();
@@ -235,10 +243,10 @@ public class UltimateSuppressionScenario : IMultiplayerReplayable
                         0))
             );
 
-            var mt = party.Get(PartyRole.MainTank);
+            var tank = party.Get(tankLimitBreak ? PartyRole.OffTank : PartyRole.MainTank);
             var healer = party.Get(state.ThermalLowHealer);
 
-            mt?.AddStatus(StatusId.ThermalLow);
+            tank?.AddStatus(StatusId.ThermalLow);
             healer?.AddStatus(StatusId.ThermalLow);
         });
 
@@ -375,7 +383,7 @@ public class UltimateSuppressionScenario : IMultiplayerReplayable
         world.Events.Add(20.60f, () =>
         {
             garuda?.Face(state.GarudaFacing is { } role ? party.Get(role) : party.GetRandom(world.Rng));
-            garuda?.Cast(Actions.MistralSong);
+            garuda?.Cast(DuringLimitBreak(Actions.MistralSong));
         });
 
         world.Events.Add(22.53f, () =>
@@ -417,6 +425,12 @@ public class UltimateSuppressionScenario : IMultiplayerReplayable
         world.Events.Add(52.87f, DespawnRazorPlumes);
     }
 
+    private void Eruption(Func<SimCharacter?> bait, float at)
+        => utils.EruptionPuddle(() => ifrit, bait, at, DuringLimitBreak(Actions.EruptionPuddle));
+
+    private EnemyAction DuringLimitBreak(EnemyAction action)
+        => tankLimitBreak ? Actions.RequireProtection(action, UwuJpAi.LimitBreakStatus(party)) : action;
+
     private void Ifrit()
     {
         world.Events.Add(12.08f, () => ifrit?.SetPosition(
@@ -432,21 +446,21 @@ public class UltimateSuppressionScenario : IMultiplayerReplayable
 
         world.Events.Add(14.33f, () => ifrit?.Cast(ActionId.EruptionIfrit, animationLock: 2.4f));
 
-        utils.EruptionPuddle(() => ifrit, () => state.PlayerEruptions[0], 14.33f);
-        utils.EruptionPuddle(() => ifrit, () => state.PlayerEruptions[1], 14.33f);
-        utils.EruptionPuddle(() => ifrit, () => state.PlayerGaol, 14.33f);
+        Eruption(() => state.PlayerEruptions[0], 14.33f);
+        Eruption(() => state.PlayerEruptions[1], 14.33f);
+        Eruption(() => state.PlayerGaol, 14.33f);
 
-        utils.EruptionPuddle(() => ifrit, () => state.PlayerEruptions[0], 16.33f);
-        utils.EruptionPuddle(() => ifrit, () => state.PlayerEruptions[1], 16.33f);
-        utils.EruptionPuddle(() => ifrit, () => state.PlayerGaol, 16.33f);
+        Eruption(() => state.PlayerEruptions[0], 16.33f);
+        Eruption(() => state.PlayerEruptions[1], 16.33f);
+        Eruption(() => state.PlayerGaol, 16.33f);
 
-        utils.EruptionPuddle(() => ifrit, () => state.PlayerEruptions[0], 18.35f);
-        utils.EruptionPuddle(() => ifrit, () => state.PlayerEruptions[1], 18.35f);
+        Eruption(() => state.PlayerEruptions[0], 18.35f);
+        Eruption(() => state.PlayerEruptions[1], 18.35f);
 
         world.Events.Add(19.28f, () => ifrit?.PlayActionTimeline(ActionTimelineId.WarpStart));
 
-        utils.EruptionPuddle(() => ifrit, () => state.PlayerEruptions[0], 20.35f);
-        utils.EruptionPuddle(() => ifrit, () => state.PlayerEruptions[1], 20.35f);
+        Eruption(() => state.PlayerEruptions[0], 20.35f);
+        Eruption(() => state.PlayerEruptions[1], 20.35f);
 
         world.Events.Add(31.47f, () => ifrit?.PlayActionTimeline(ActionTimelineId.WarpEnd));
 
@@ -553,7 +567,7 @@ public class UltimateSuppressionScenario : IMultiplayerReplayable
                 : lightPillarPlacement.Face(playerPosition).MoveForward(Distance).Position;
             state.LightPillarPlacement = new(position, 0);
 
-            ultima?.CastFromHelper(Actions.LightPillarCircle, position, at: UwuUtils.OnLocation(position));
+            ultima?.CastFromHelper(DuringLimitBreak(Actions.LightPillarCircle), position, at: UwuUtils.OnLocation(position));
         });
     }
 
@@ -586,7 +600,7 @@ public class UltimateSuppressionScenario : IMultiplayerReplayable
         if (resolved.Action.ActionId != ActionId.MistralSongSuparnaChirada || resolved.Hits is not [var front, ..]) return;
         if (resolved.Caster is not SimEnemy sister || (sister != chirada && sister != suparna)) return;
         var at = front.Position;
-        world.Events.Add(3.1f, () => sister.CastFromHelper(Actions.GreatWhirlwind, at, at: UwuUtils.OnLocation(at)));
+        world.Events.Add(3.1f, () => sister.CastFromHelper(DuringLimitBreak(Actions.GreatWhirlwind), at, at: UwuUtils.OnLocation(at)));
     }
 
     private void DespawnRazorPlumes()

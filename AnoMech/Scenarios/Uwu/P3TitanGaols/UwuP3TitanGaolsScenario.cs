@@ -20,7 +20,7 @@ public sealed class UwuP3TitanGaolsScenario : IScenario
     public string Name => "Titan Gaols";
     public IPhase Phase => UwuZone.Titan;
 
-    public IReadOnlyList<IScenarioAi> AiStrats => [new UwuP3TitanGaolsAi()];
+    public IReadOnlyList<IScenarioAi> AiStrats => [new UwuP3TitanGaolsAi(), new UwuP3TitanGaolsAi(jp: true)];
     public void DrawSettings() => settingsWindow.Draw();
     public object SettingsOverrides => settingsWindow.Overrides;
 
@@ -73,7 +73,7 @@ public sealed class UwuP3TitanGaolsScenario : IScenario
         titanChargesAt = null;
         Array.Clear(bombs);
 
-        if (selectedAi is { } idx && idx < AiStrats.Count)
+        if (selectedAi is { } idx && idx >= 0 && idx < AiStrats.Count)
             ((IScenarioAi<UwuP3TitanGaolsState>)AiStrats[idx]).Run(state, world);
 
         world.Events.Add(0f, () => utils.SpawnArenaFloor());

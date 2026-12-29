@@ -17,6 +17,11 @@ public static class UwuActions
     private static readonly IEnemyActionEffect LandslideKnockback = Push(distance: 30, speed: 50, pushDelay: 0.7f);
 
     // -- Shared --
+    internal static EnemyAction RequireProtection(EnemyAction action, ushort status) => action with
+    {
+        Effects = [Damage(ProtectedBy(status), Lethal)],
+    };
+
     public static readonly EnemyAction FeatherRain = new(ActionId.FeatherRain)
     {
         Cast = new() { AnimationLock = 1.1f },

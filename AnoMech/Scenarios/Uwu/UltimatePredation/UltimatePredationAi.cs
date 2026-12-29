@@ -10,9 +10,10 @@ using static AnoMech.Scenarios.Uwu.UwuConstants;
 
 namespace AnoMech.Scenarios.Uwu.UltimatePredation;
 
-public class UltimatePredationAi : IScenarioAi<UltimatePredationState>
+public class UltimatePredationAi(bool jp = false) : IScenarioAi<UltimatePredationState>
 {
-    public string Name => "NAUR";
+    public string Group => jp ? "JP · PF" : "NA";
+    public string Name => jp ? "新みんとっと" : "NAUR";
 
     private UltimatePredationState state = null!;
 
@@ -22,9 +23,6 @@ public class UltimatePredationAi : IScenarioAi<UltimatePredationState>
     // a real bot's own Run never re-rolls.
     public void ResolveSafeSpots(UltimatePredationState state)
     {
-        // Mirrors Run's own first line -- DeleteUnsafeFirstSet/DeleteUnsafeSecondSet read the
-        // instance field (not a parameter), and this is called on a fresh, throwaway
-        // UltimatePredationAi() instance whose field was never otherwise set.
         this.state = state;
         var safeCardinal = GetSafeCardinal(state);
         GetSafeForFirstSet(state, safeCardinal);
@@ -47,6 +45,16 @@ public class UltimatePredationAi : IScenarioAi<UltimatePredationState>
 
         ai.Move(15f, () => AiMove.All(safeCardinal.Position2), jitter: 0.25f);
         ai.Move(19f, () => AiMove.All(safeFirstSet.Position2), jitter: 0.125f);
+        if (jp && world.Mode != SessionMode.Peer)
+        {
+            world.Events.Add(20.8f, () => UwuJpAi.ShieldParty(world.Party));
+            world.Events.Add(22.47f, () =>
+            {
+                if (!UwuJpAi.ShieldedSince(world, 12.03f) || world.Party.ActiveMembers().Any(member =>
+                    Vector2.Distance(new(member.Position.X, member.Position.Z), safeCardinal.Position2) > 5f))
+                    world.Fail("Stack on the far cardinal with ST party mitigation for the cross");
+            });
+        }
         ai.Move(21f, () => AiMove.All(safeSecondSet.Position2), jitter: 0);
         ai.Move(26f, PostDodges, jitter: 0.25f);
         ai.Move(37.5f, EruptionBaits1, jitter: 0.25f);
@@ -121,6 +129,13 @@ public class UltimatePredationAi : IScenarioAi<UltimatePredationState>
     private Placement GetSafeForSecondSet(UltimatePredationState state, Placement safeCardinal)
     {
         if (state.ResolvedSafeSecondSet is { } resolved) return resolved;
+        if (jp)
+        {
+            var away = new[] { safeCardinal.MoveRight(-2f), safeCardinal.MoveRight(2f) }
+                .MaxBy(p => Vector2.DistanceSquared(p.Position2, state.UltimaPlacement.Position2));
+            state.ResolvedSafeSecondSet = away;
+            return away;
+        }
 
         var left = GetSafeInSide(safeCardinal, 6, true, DeleteUnsafeSecondSet);
         var right = GetSafeInSide(safeCardinal, 6, false, DeleteUnsafeSecondSet);

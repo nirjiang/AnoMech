@@ -8,9 +8,10 @@ using static AnoMech.Scenarios.Uwu.UwuConstants;
 
 namespace AnoMech.Scenarios.Uwu.UltimateSuppression;
 
-public class UltimateSuppressionAi : IScenarioAi<UltimateSuppressionState>
+public class UltimateSuppressionAi(bool jp = false) : IScenarioAi<UltimateSuppressionState>
 {
-    public string Name => "NAUR";
+    public string Group => jp ? "JP · PF" : "NA";
+    public string Name => jp ? "新みんとっと" : "NAUR";
 
     private static readonly Placement West = new(new(-18.5f, 0, 0), Geometry.LookAtCenterRotation[DirectionEnum.W]);
     private UltimateSuppressionState state = null!;
@@ -20,6 +21,12 @@ public class UltimateSuppressionAi : IScenarioAi<UltimateSuppressionState>
         this.state = state;
 
         var ai = new AiManager(world);
+
+        if (jp)
+        {
+            RunTankLimitBreak(world, ai);
+            return;
+        }
 
         ai.Move(5f, SuppressionStart, jitter: 0);
         ai.Move(15f, Eruptions1);
@@ -37,6 +44,75 @@ public class UltimateSuppressionAi : IScenarioAi<UltimateSuppressionState>
         ai.Move(35.75f, Landslide2);
         ai.Move(42f, () => AiMove.All(new(7, 5)));
     }
+
+    private void RunTankLimitBreak(SimWorld world, AiManager ai)
+    {
+        ai.Move(5f, () => AiMove.Create(new(3, 3), new(-3, -3), Vector2.Zero, Vector2.Zero,
+            Vector2.Zero, Vector2.Zero, Vector2.Zero, Vector2.Zero).NaturalOrder(), jitter: 0f);
+        if (world.Mode != SessionMode.Peer) ScheduleLimitBreaks(world);
+        ai.Move(22.65f, () => AiMove.All(new(0, -6.7f)), jitter: 0f);
+        ai.Move(24.55f, () => AiMove.All(new(-9f, -8f)), jitter: 0f);
+        ai.Move(26.2f, () => AiMove.All(new(-12f, 0)), jitter: 0f);
+        ai.Move(28.5f, () => AiMove.All(new(-11.5f, 3f)), jitter: 0f);
+        var west = new Vector2(-6.7f, 0);
+        ai.Move(29.5f, () => AiMove.Create(west, new(-6.7f, 3), west, west, west, west, west, west).NaturalOrder(), jitter: 0f);
+        ai.Move(30.25f, () => AiMove.Single(PartyRole.OffTank, west), jitter: 0f);
+        ai.Move(30.3f, () => AiMove.Single(((ISimPartyMember)state.PlayerGaol!).Role, new(-6.7f, 0)), jitter: 0f);
+        ai.Move(33f, () => AiMove.All(new(-12, 0)), jitter: 0f);
+        ai.Move(35.2f, () => AiMove.All(new(-6.7f, 0)), jitter: 0f);
+        ai.Move(35.25f, () => AiMove.Single(PartyRole.OffTank, new(-7, -7)), jitter: 0f);
+        if (world.Mode != SessionMode.Peer)
+            world.Events.Add(37.71f, () =>
+            {
+                if (state.MesohighTether?.B != world.Party.Get(PartyRole.OffTank)) world.Fail("ST must take Mesohigh");
+            });
+        ai.Move(42f, () => AiMove.All(Vector2.Zero));
+    }
+
+    private static void ScheduleLimitBreaks(SimWorld world)
+    {
+        world.Events.Add(14.5f, () => UwuJpAi.ShieldParty(world.Party));
+        world.Events.Add(14.6f, () => UwuJpAi.LimitBreak(world));
+        var first = 0f;
+        world.Events.Add(17.05f, () =>
+        {
+            first = LimitBreakAt(world);
+            if (!InFormation(world.Party) || first < 14.3f)
+                world.Fail("First eruption needs MT LB3, tanks SE/NW and the party at 1");
+        });
+        world.Events.Add(20.45f, () =>
+        {
+            if (!InFormation(world.Party) || !UwuJpAi.ShieldedSince(world, 12.08f))
+                world.Fail("Hold formation with ST party mitigation for Mistral Song");
+        });
+        world.Events.Add(20.6f, () => UwuJpAi.LimitBreak(world));
+        world.Events.Add(23.15f, () =>
+        {
+            var interval = LimitBreakAt(world) - first;
+            if (interval is < 4.9f or > 6.6f)
+                world.Fail("Refresh MT LB3 with about two seconds left");
+        });
+    }
+
+    private static float LimitBreakAt(SimWorld world)
+    {
+        var party = world.Party;
+        var status = UwuJpAi.LimitBreakStatus(party);
+        if (party.LimitBreak.FilledBars != 0 || party.ActiveMembers().Any(m => !m.HasStatus(status))
+            || party.Get(PartyRole.MainTank)?.FindStatus(status) is not { } protection) return -1;
+        return world.Events.Elapsed + protection.RemainingTime - 8f;
+    }
+
+    private static bool InFormation(SimParty party) => party.FilledSlots().All(slot =>
+    {
+        var spot = new Vector2(slot.member.Position.X, slot.member.Position.Z);
+        return slot.role switch
+        {
+            PartyRole.MainTank => Vector2.Distance(spot, new(3, 3)) <= 2.5f,
+            PartyRole.OffTank => Vector2.Distance(spot, new(-3, -3)) <= 2.5f,
+            _ => spot.Length() <= 2f,
+        };
+    });
 
     private IAiMove SuppressionStart()
     {

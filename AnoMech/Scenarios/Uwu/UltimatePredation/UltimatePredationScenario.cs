@@ -19,7 +19,7 @@ public class UltimatePredationScenario : IMultiplayerReplayable
     public string Name => "Ultimate Predation";
     public IPhase Phase => UwuZone.Ultima;
     public bool SupportsMultiplayer => true;
-    public IReadOnlyList<IScenarioAi> AiStrats => [new UltimatePredationAi()];
+    public IReadOnlyList<IScenarioAi> AiStrats => [new UltimatePredationAi(), new UltimatePredationAi(jp: true)];
     public void DrawSettings() => settingsWindow.Draw();
     public object SettingsOverrides => settingsWindow.Overrides;
 
@@ -37,6 +37,7 @@ public class UltimatePredationScenario : IMultiplayerReplayable
     // broadcast it -- see UmadP3BlackHoleScenario.LastState for the pattern.
     public UltimatePredationState? LastState { get; private set; }
 
+    private bool shieldCross;
     private SimEnemy? ultima;
     private SimEnemy? garuda;
     private SimEnemy? ifrit;
@@ -55,10 +56,10 @@ public class UltimatePredationScenario : IMultiplayerReplayable
         // Unconditional, before the optional bot-run below -- a debug-bot peer needs these
         // resolved even when the host runs no bots itself (real players, selectedAi null).
         // Idempotent against AiStrats[idx].Run also calling into the same resolution below.
-        new UltimatePredationAi().ResolveSafeSpots(state);
-
-        if (selectedAi is { } idx && idx < AiStrats.Count)
-            ((IScenarioAi<UltimatePredationState>)AiStrats[idx]).Run(state, world);
+        var ai = selectedAi is >= 0 && selectedAi < AiStrats.Count ? (UltimatePredationAi)AiStrats[selectedAi.Value] : null;
+        (ai ?? new UltimatePredationAi()).ResolveSafeSpots(state);
+        shieldCross = ai?.Group == "JP · PF";
+        ai?.Run(state, world);
 
         Init();
         Arena();
@@ -525,7 +526,12 @@ public class UltimatePredationScenario : IMultiplayerReplayable
     }
 
     private void CrimsonCycloneAwaken(Placement placement)
-        => world.Events.Add(22.48f, () => ifrit?.CastFromHelper(Actions.CrimsonCycloneAwaken, at: placement));
+        => world.Events.Add(22.48f, () =>
+        {
+            var cross = Actions.CrimsonCycloneAwaken;
+            if (shieldCross) cross = Actions.RequireProtection(cross, UwuJpAi.PartyMitigation(party).Status);
+            ifrit?.CastFromHelper(cross, at: placement);
+        });
 
     private void BombBoulder(float spawnOffset, float buryOffset, float castOffset, float fadeOffset, Vector3 position)
     {
