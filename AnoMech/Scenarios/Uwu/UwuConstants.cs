@@ -203,10 +203,12 @@ public class UwuConstants
         public const ushort SuperCycloneVuln = SimOnlyStatus.First + 2;
         public const ushort AetheroplasmVuln = SimOnlyStatus.First + 3;
 
+        public const ushort Weakness = 43;
         public const ushort Stun = 149;
         public const ushort VulnerabilityUp = 202;
         public const ushort Fetters = 292;
         public const ushort InfernalFetters = 377;
+        public const ushort Transcendent = 418;
         public const ushort FireResistanceDownII = 1255;
         public const ushort ThermalLow = 1525;
         public const ushort ThermalHigh = 1526;

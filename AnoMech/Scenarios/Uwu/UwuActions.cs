@@ -317,6 +317,28 @@ public static class UwuActions
         Timing = new() { DamageDelay = 0.74f },
     };
 
+    // UNVERIFIED: the lethal radius; from the centre it can only be the outer part of the 19.4y floor.
+    public static readonly EnemyAction GeocrushLanding = GeocrushJump with
+    {
+        ActionId = ActionId.GeocrushLanding,
+        Effects = [Damage(split: Distribution.Falloff(lethalWithin: 15f))],
+    };
+
+    // UNVERIFIED: the animation lock and the damage delay.
+    public static readonly EnemyAction EarthenFury = Raidwide(ActionId.EarthenFury, 2.1f, damage: 1f);
+
+    // UNVERIFIED: the cones' angles, the animation locks and the damage delays.
+    public static readonly EnemyAction RockBuster = Buster(ActionId.RockBuster, halfAngleDegrees: 60f);
+    public static readonly EnemyAction MountainBuster = Buster(ActionId.MountainBuster, halfAngleDegrees: 45f);
+
+    private static EnemyAction Buster(uint actionId, float halfAngleDegrees) => new(actionId)
+    {
+        Cast = new() { AnimationLock = 2.1f },
+        Area = new() { Size = float.DegreesToRadians(halfAngleDegrees) },
+        Effects = [Damage(TankBuster)],
+        Timing = new() { DamageDelay = 1f },
+    };
+
     public static readonly EnemyAction WeightOfTheLand = new(ActionId.WeightOfTheLand)
     {
         Cast = new() { AnimationLock = 1.1f },
@@ -324,6 +346,9 @@ public static class UwuActions
         Effects = [Damage(Lethal)],
         Timing = new() { DamageDelay = 0.6f },
     };
+
+    // The scenario decides who this one takes down.
+    public static readonly EnemyAction WeightOfTheLandSacrifice = WeightOfTheLand with { Effects = [Damage()] };
 
     // The gaol dies by its own Freefire.
     public static readonly EnemyAction Freefire = new(ActionId.Freefire)

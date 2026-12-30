@@ -38,6 +38,8 @@ public sealed class UwuP3TitanGaolsScenario : IScenario
     private const float SludgeRadius = 5f;
     // Bots keep their centre this far out, so their body stays clear of it.
     private const float SludgeAvoidRadius = SludgeRadius + 1f;
+    // UNVERIFIED: three seconds of the party's attacks.
+    private const float PartyBreaksGaolAfter = 10f;
     private const float TitanChargeTick = 3f;
     private const int ChargesToAwaken = 3;
     private const string ShrunkenFloorDeath = "Fell off the shrunken floor";
@@ -63,30 +65,33 @@ public sealed class UwuP3TitanGaolsScenario : IScenario
 
     public void Run(SimWorld worldParam, int? selectedAi)
     {
-        world = worldParam;
-        party = world.Party;
-        utils = new UwuUtils(world);
-        state = new UwuP3TitanGaolsState(world.Rng, settingsWindow.Overrides, party.Player != null ? party.PlayerRole : null);
-        titan = null;
-        gaols.Clear();
-        sludges.Clear();
-        titanChargesAt = null;
-        Array.Clear(bombs);
+        party = worldParam.Party;
+        Prepare(worldParam, new UwuP3TitanGaolsState(worldParam.Rng, settingsWindow.Overrides, party.Player != null ? party.PlayerRole : null));
 
         if (selectedAi is { } idx && idx >= 0 && idx < AiStrats.Count)
             ((IScenarioAi<UwuP3TitanGaolsState>)AiStrats[idx]).Run(state, world);
 
         world.Events.Add(0f, () => utils.SpawnArenaFloor());
-        world.Events.Add(0f, SpawnTitan);
+        world.Events.Add(0f, () => SpawnTitan(targetable: true, rotation: MathF.PI));
+        ScheduleGaols();
+    }
 
-        world.Events.Add(3.24f, FaceJump); // timing UNVERIFIED
-        world.Events.Add(3.44f, () => TitanTargetable(false));
-        world.Events.Add(3.54f, () => titan?.PlayActionTimeline(ActionTimelineId.WarpStart));
-        world.Events.Add(5.60f, LandOnEdge);
-        world.Events.Add(5.67f, Geocrush);
-        world.Events.Add(5.67f, () => UwuZone.Instance.TitanArena?.PlayBeat(1, 0x2));
-        world.Events.Add(9.70f, () => world.EnforceArenaBoundary(FirstShrinkRadius, ShrunkenFloorDeath));
-        world.Events.Add(11.02f, () => TitanTargetable(true));
+    internal void Prepare(SimWorld worldParam, UwuP3TitanGaolsState stateParam)
+    {
+        world = worldParam;
+        party = world.Party;
+        utils = new UwuUtils(world);
+        state = stateParam;
+        titan = null;
+        gaols.Clear();
+        sludges.Clear();
+        titanChargesAt = null;
+        Array.Clear(bombs);
+    }
+
+    internal void ScheduleGaols()
+    {
+        ScheduleJump(0f, state.FirstJumpBearing, FirstShrinkRadius, arenaBeat: (1, 0x2));
         world.Events.Add(11.05f, () => titan?.Cast(ActionId.BoulderTitan, animationLock: 2.1f));
 
         world.Events.Add(13.21f, () => titan?.Cast(Actions.Upheaval));
@@ -105,7 +110,7 @@ public sealed class UwuP3TitanGaolsScenario : IScenario
         world.Events.Add(25.95f, () => CastLandslide(state.SecondLandslideBait));
         utils.LandslideLines(() => titan, 25.95f, LandslideType.Normal);
         world.Events.Add(26.30f, PopInGaols);
-        world.Events.Add(26.40f, CastGraniteImpact);
+        world.Events.Add(26.40f, () => CastGraniteImpact(Actions.GraniteImpactLong));
         world.Events.Add(27.74f, () => ClearBurstBombs(5, 1));
         world.Events.Add(30.28f, Tumult);
         world.Events.Add(31.40f, Tumult);
@@ -119,6 +124,45 @@ public sealed class UwuP3TitanGaolsScenario : IScenario
         world.Events.Add(39.09f, FollowMainTank);
         world.Events.Add(42.10f, AutoAttackMainTank);
         world.Events.Add(45.00f, FailUnlessTitanAwakened);
+    }
+
+    internal void ScheduleJump(float at, float bearing, float shrinkRadius, (uint State, uint Bitmask) arenaBeat)
+    {
+        world.Events.Add(at + 3.24f, () => FaceJump(bearing)); // timing UNVERIFIED
+        world.Events.Add(at + 3.44f, () => TitanTargetable(false));
+        world.Events.Add(at + 3.54f, () => titan?.PlayActionTimeline(ActionTimelineId.WarpStart));
+        world.Events.Add(at + 5.60f, () => LandOnEdge(bearing));
+        world.Events.Add(at + 5.67f, Geocrush);
+        world.Events.Add(at + 5.67f, () => UwuZone.Instance.TitanArena?.PlayBeat(arenaBeat.State, arenaBeat.Bitmask));
+        world.Events.Add(at + 9.70f, () => world.EnforceArenaBoundary(shrinkRadius, ShrunkenFloorDeath));
+        world.Events.Add(at + 11.02f, () => TitanTargetable(true));
+    }
+
+    internal void ScheduleBomb(int index, float at, Vector3 position)
+    {
+        world.Events.Add(at, () => SpawnBomb(index, position));
+        world.Events.Add(at + 0.64f, () => BuryBombs(index, 1));
+        world.Events.Add(at + 2.74f, () => CastBursts(index, 1));
+        world.Events.Add(at + 6.22f, () => ClearBurstBombs(index, 1));
+    }
+
+    // One gaol, which the party's own attacks break.
+    internal void JailOne(PartyRole target)
+    {
+        state.FixSurvivors([target], PartyRole.MainTank);
+        RockThrowAtGaolTargets();
+        world.Events.Add(5.00f, Jail);
+        world.Events.Add(6.23f, SpawnGaols);
+        world.Events.Add(7.04f, PopInGaols);
+        world.Events.Add(7.14f, () => CastGraniteImpact(Actions.GraniteImpactShort));
+        world.Events.Add(PartyBreaksGaolAfter, BreakGaolsByAttacks);
+    }
+
+    internal void AwakenedLandslide(PartyRole aimAt)
+    {
+        CastLandslide(aimAt, ActionId.LandslideTitan, animationLock: 4.1f);
+        utils.LandslideLines(() => titan, 0f, LandslideType.Normal);
+        utils.LandslideLines(() => titan, 2.2f, LandslideType.Awaken);
     }
 
     // A gaol bursts when a bomb's Burst or another gaol's Freefire hits it.
@@ -139,37 +183,39 @@ public sealed class UwuP3TitanGaolsScenario : IScenario
 
     private static bool IsJailed(SimCharacter member) => member.HasStatus(StatusId.Fetters);
 
-    private void SpawnTitan() =>
+    internal SimEnemy? Titan => titan;
+
+    internal void SpawnTitan(bool targetable, float rotation) =>
         titan = world.SpawnEnemy(new EnemySpawnConfig(
             BNpcBaseId: BNpcBaseId.Titan,
             NameId: BNpcNameId.Titan,
             Level: Level,
-            Targetable: true,
+            Targetable: targetable,
             LayoutId: BNpcLayoutId.Titan,
-            Placement: new Placement(Vector3.Zero, MathF.PI)));
+            Placement: new Placement(Vector3.Zero, rotation)));
 
-    private void TitanTargetable(bool targetable)
+    internal void TitanTargetable(bool targetable)
     {
         titan?.SetTargetable(targetable);
         if (targetable && Get(PartyRole.MainTank) is { } tank) titan?.SetTarget(tank, follow: false);
     }
 
     // Titan turns to the cardinal he jumps to as he leaves, the tell the party reads.
-    private void FaceJump()
+    private void FaceJump(float bearing)
     {
         if (titan == null) return;
-        titan.TurnTo(Facing(titan.Position, AtBearing(state.FirstJumpBearing, JumpRadius)));
+        titan.TurnTo(Facing(titan.Position, AtBearing(bearing, JumpRadius)));
     }
 
-    private void LandOnEdge()
+    private void LandOnEdge(float bearing)
     {
-        var edge = AtBearing(state.FirstJumpBearing, JumpRadius);
+        var edge = AtBearing(bearing, JumpRadius);
         titan?.SetPosition(new Placement(edge, FacingCentre(edge)));
     }
 
     private void Geocrush() => titan?.Cast(Actions.GeocrushJump);
 
-    private void Tumult() => titan?.Cast(Actions.Tumult);
+    internal void Tumult() => titan?.Cast(Actions.Tumult);
 
     private void FailUnlessTitanAwakened()
     {
@@ -272,9 +318,19 @@ public sealed class UwuP3TitanGaolsScenario : IScenario
         }
     }
 
-    private void CastGraniteImpact()
+    private void CastGraniteImpact(Core.EnemyActions.EnemyAction action)
     {
-        foreach (var gaol in gaols.Keys) gaol.Cast(Actions.GraniteImpactLong);
+        foreach (var gaol in gaols.Keys) gaol.Cast(action);
+    }
+
+    private void BreakGaolsByAttacks()
+    {
+        foreach (var (gaol, role) in gaols)
+        {
+            gaol.Defeat();
+            Free(role);
+        }
+        gaols.Clear();
     }
 
     // Its Freefire may burst the next gaol (OnActionResolved); the prisoner is freed ~1.1s later.
@@ -341,14 +397,14 @@ public sealed class UwuP3TitanGaolsScenario : IScenario
         Get(role)?.RemoveStatus(StatusId.Fetters);
     }
 
-    private void CastLandslide(PartyRole aimAt)
+    private void CastLandslide(PartyRole aimAt, uint actionId = ActionId.LandslideTitanNormal, float animationLock = 2.1f)
     {
         if (titan == null) return;
         var rotation = Get(aimAt) is { } target
             ? Facing(titan.Position, target.Position)
             : FacingCentre(titan.Position);
         titan.SetPosition(new Placement(titan.Position, rotation));
-        titan.Cast(ActionId.LandslideTitanNormal, animationLock: 2.1f);
+        titan.Cast(actionId, animationLock: animationLock);
     }
 
     private static Vector2 Flat(Vector3 p) => new(p.X, p.Z);
