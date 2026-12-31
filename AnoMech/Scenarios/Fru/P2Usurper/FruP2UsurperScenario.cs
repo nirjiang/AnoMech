@@ -13,7 +13,7 @@ using AnoMech.Core.SimObjects;
 using AnoMech.Scenarios.Fru.P1Fatebreaker;
 using AnoMech.Scenarios.Fru.P2DiamondDust;
 using AnoMech.Scenarios.Fru.P2LightRampant;
-using Dalamud.Bindings.ImGui;
+using ImGui = AnoMech.NativeUi.SettingsUi;
 using static AnoMech.Scenarios.Fru.FruConstants;
 using static AnoMech.Scenarios.Fru.P2Usurper.FruP2UsurperState;
 using Actions = AnoMech.Scenarios.Fru.FruActions;
@@ -95,7 +95,7 @@ public sealed class FruP2UsurperScenario : IDutyScenario
 
     public void DrawSettings()
     {
-        ImGui.TextWrapped("Experimental P2 stage, from Quadruple Slap through the crystal intermission after Absolute Zero.");
+        ImGui.TextWrapped("實驗性 P2，從 Quadruple Slap 開始，到 Absolute Zero 之後的水晶轉場。");
         Resources.DrawSettings();
     }
 

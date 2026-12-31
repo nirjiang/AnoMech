@@ -7,7 +7,7 @@ using AnoMech.Core.Game.Ai;
 using AnoMech.Core.SimObjects;
 using AnoMech.Scenarios.Fru.P1Fatebreaker;
 using AnoMech.Scenarios.Fru.P2Usurper;
-using Dalamud.Bindings.ImGui;
+using ImGui = AnoMech.NativeUi.SettingsUi;
 
 namespace AnoMech.Scenarios.Fru.P1ToP2;
 
@@ -36,8 +36,7 @@ public sealed class FruP1ToP2Scenario : IDutyScenario
     public bool VictoryReached => usurperStage && usurper.VictoryReached;
 
     public void DrawSettings()
-        => ImGui.TextWrapped("Experimental P1 and P2 as one fight: the Usurper stage follows the Fatebreaker's defeat on the same HP, MP and cooldowns, "
-                             + "and ends with its crystal intermission. Timelines, positions, HP and damage are uncalibrated prototype values.");
+        => ImGui.TextWrapped("實驗性 P1 接 P2 連續戰鬥：擊敗絕命戰士後接著打希瓦・米特隆，沿用同一份 HP、MP 和冷卻，到水晶轉場結束。時間軸、站位、HP 和傷害都是尚未校準的原型數值。");
 
     public void Run(SimWorld worldParam, int? selectedAiParam)
     {

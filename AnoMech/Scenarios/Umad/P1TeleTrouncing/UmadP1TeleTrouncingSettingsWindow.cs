@@ -1,13 +1,12 @@
 using System;
 using AnoMech.Core.SimObjects;
-using Dalamud.Bindings.ImGui;
+using ImGui = AnoMech.NativeUi.SettingsUi;
 
 namespace AnoMech.Scenarios.Umad.P1TeleTrouncing;
 
 public sealed class UmadP1TeleTrouncingSettingsWindow
 {
-    internal bool TraditionalChinese { get; set; }
-    private string Ui(string original, string chinese) => TraditionalChinese ? chinese : original;
+    private static string Ui(string original, string chinese) => chinese;
 
     public UmadP1TeleTrouncingStateOverrides Overrides { get; } = new();
 
@@ -38,11 +37,11 @@ public sealed class UmadP1TeleTrouncingSettingsWindow
 #if DEBUG
     private void DrawPropBeatRow(Action? fireAppear, Action? fireWindUp)
     {
-        SettingsGrid.Row("Statue beats (debug):");
+        SettingsGrid.Row("雕像動作（除錯）");
         ImGui.BeginDisabled(fireAppear == null);
-        if (ImGui.Button("Appear now##propappear")) fireAppear?.Invoke();
+        if (ImGui.Button("立刻出現##propappear")) fireAppear?.Invoke();
         ImGui.SameLine();
-        if (ImGui.Button("Wind-up now##propwindup")) fireWindUp?.Invoke();
+        if (ImGui.Button("立刻蓄力##propwindup")) fireWindUp?.Invoke();
         ImGui.EndDisabled();
     }
 #endif
@@ -63,9 +62,9 @@ public sealed class UmadP1TeleTrouncingSettingsWindow
 #if DEBUG
     private void DrawPropKnobs()
     {
-        SettingsGrid.Row("Statue props (debug):");
+        SettingsGrid.Row("雕像物件（除錯）");
         var bind = Overrides.PropsBindDirector;
-        if (ImGui.Checkbox("Bind to director##propbind", ref bind)) Overrides.PropsBindDirector = bind;
+        if (ImGui.Checkbox("綁定 director##propbind", ref bind)) Overrides.PropsBindDirector = bind;
     }
 #endif
 

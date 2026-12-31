@@ -3,7 +3,7 @@ using AnoMech.Core.Combat;
 using AnoMech.Core.Game.Party;
 using AnoMech.Core.Native.Interfaces;
 using AnoMech.Core.SimObjects;
-using Dalamud.Bindings.ImGui;
+using ImGui = AnoMech.NativeUi.SettingsUi;
 
 namespace AnoMech.Scenarios.Fru;
 
@@ -24,20 +24,20 @@ public sealed class FruPracticeResources
         var jobResources = StartingJobResourcesPercent.GetValueOrDefault();
         var rampartCooldown = RampartCooldownSeconds;
         var rampartRemaining = RampartRemainingSeconds;
-        if (ImGui.SliderFloat("Starting player HP (%)", ref hp, 1f, 100f, "%.0f")) StartingHpPercent = hp;
-        if (ImGui.SliderFloat("Starting player MP (%)", ref mp, 0f, 100f, "%.0f")) StartingMpPercent = mp;
+        if (ImGui.SliderFloat("起始 HP（%）", ref hp, 1f, 100f, "%.0f")) StartingHpPercent = hp;
+        if (ImGui.SliderFloat("起始 MP（%）", ref mp, 0f, 100f, "%.0f")) StartingMpPercent = mp;
         var useStartingLimitBreak = StartingLimitBreakBars.HasValue;
-        if (offersBoxRefill && ImGui.Checkbox("Set starting LB instead of refilling at Pandora's Box", ref useStartingLimitBreak))
+        if (offersBoxRefill && ImGui.Checkbox("自訂起始 LB，不在 Pandora's Box 補滿", ref useStartingLimitBreak))
             StartingLimitBreakBars = useStartingLimitBreak ? limitBreak : null;
         if ((!offersBoxRefill || useStartingLimitBreak)
-            && ImGui.SliderFloat("Starting party LB (bars)", ref limitBreak, 0f, 3f, "%.1f")) StartingLimitBreakBars = limitBreak;
+            && ImGui.SliderFloat("隊伍起始 LB（條）", ref limitBreak, 0f, 3f, "%.1f")) StartingLimitBreakBars = limitBreak;
         var useStartingJobResources = StartingJobResourcesPercent.HasValue;
-        if (ImGui.Checkbox("Set starting job gauges", ref useStartingJobResources)) StartingJobResourcesPercent = useStartingJobResources ? jobResources : null;
-        if (useStartingJobResources && ImGui.SliderFloat("Supported job gauges (%)", ref jobResources, 0f, 100f, "%.0f"))
+        if (ImGui.Checkbox("自訂起始職業量譜", ref useStartingJobResources)) StartingJobResourcesPercent = useStartingJobResources ? jobResources : null;
+        if (useStartingJobResources && ImGui.SliderFloat("支援的職業量譜（%）", ref jobResources, 0f, 100f, "%.0f"))
             StartingJobResourcesPercent = jobResources;
-        ImGui.TextDisabled("Tank player");
-        if (ImGui.SliderFloat("Rampart cooldown (s)", ref rampartCooldown, 0f, 90f, "%.0f")) RampartCooldownSeconds = rampartCooldown;
-        if (ImGui.SliderFloat("Rampart remaining (s)", ref rampartRemaining, 0f, 20f, "%.0f")) RampartRemainingSeconds = rampartRemaining;
+        ImGui.TextDisabled("玩家是坦克時");
+        if (ImGui.SliderFloat("Rampart 冷卻（秒）", ref rampartCooldown, 0f, 90f, "%.0f")) RampartCooldownSeconds = rampartCooldown;
+        if (ImGui.SliderFloat("Rampart 剩餘（秒）", ref rampartRemaining, 0f, 20f, "%.0f")) RampartRemainingSeconds = rampartRemaining;
     }
 
     internal void Apply(SimWorld world, DutyCombat ledger)

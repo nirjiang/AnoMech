@@ -1,23 +1,24 @@
 using System;
+using System.Linq;
 using System.Numerics;
 using AnoMech.Core.Game.Party;
-using Dalamud.Bindings.ImGui;
-using Dalamud.Interface.Utility;
+using AnoMech.Localization;
+using ImGui = AnoMech.NativeUi.SettingsUi;
 
 namespace AnoMech.Scenarios;
 
-// Two-column "Label : options" layout for scenario config panels. SizingFixedFit
-// makes column 0 fit the widest label, so every option group in column 1 starts at
-// the same x. See TopP5DeltaSettingsWindow for the canonical usage.
+// Two-column "Label : options" layout for scenario config panels. Every option group
+// in the second column starts at the same x. See TopP5DeltaSettingsWindow for the canonical usage.
 internal static class SettingsGrid
 {
-    public static bool Begin(string id) =>
-        ImGui.BeginTable(id, 2, ImGuiTableFlags.SizingFixedFit);
+    public static bool Begin(string id)
+    {
+        ImGui.BeginGrid();
+        return true;
+    }
 
-    // Widths of the panels' combos, scaled down inside the lobby's compact settings section.
-    public static float WidthScale = 1f;
-
-    public static void ItemWidth(float width) => ImGui.SetNextItemWidth(width * WidthScale * ImGuiHelpers.GlobalScale);
+    // The least a combo takes; it widens to its longest option.
+    public static void ItemWidth(float width) => ImGui.NextItemWidth(width);
 
     private static readonly string[] RoleLabels = ["MT", "OT", "H1", "H2", "M1", "M2", "R1", "R2"];
 
@@ -27,13 +28,8 @@ internal static class SettingsGrid
     // split a panel's fight-wide rolls from its per-player ones.
     public static void Section(string label, string? tooltip = null)
     {
-        ImGui.TableNextRow();
-        ImGui.TableSetColumnIndex(0);
-        ImGui.Spacing();
-        ImGui.TextDisabled(label);
+        ImGui.GridSection(label);
         if (tooltip != null && ImGui.IsItemHovered()) ImGui.SetTooltip(tooltip);
-        ImGui.TableSetColumnIndex(1);
-        ImGui.Spacing();
     }
 
     // For a panel with no per-player rows at all. Only worth saying while hosting, where the
@@ -41,7 +37,7 @@ internal static class SettingsGrid
     public static void FightOnlyNote()
     {
         if (!PerRole.SeatsActive) return;
-        Section("Fight", "Every setting in this scenario is one roll the whole sim shares.");
+        Section("全場共用", "這個場景的每項設定都是全員共用的同一次抽選。");
     }
 
     // Who the per-player rows below are editing. Every seat keeps its own values, so this only
@@ -52,14 +48,14 @@ internal static class SettingsGrid
     {
         var mp = Plugin.Multiplayer;
         if (!PerRole.SeatsActive || mp == null) return current;
-        Row("Editing:");
+        Row("正在設定");
         var labels = new string[8];
         for (var i = 0; i < 8; i++)
         {
             var role = (PartyRole)i;
             var seat = mp.Session.ClaimedBy.TryGetValue(role, out var peerId)
-                ? peerId == mp.MyPeerId ? "you" : mp.Session.NameOf(peerId)
-                : "bot";
+                ? peerId == mp.MyPeerId ? "你" : mp.Session.NameOf(peerId)
+                : "模擬隊友";
             labels[i] = $"{RoleLabel(role)} — {seat}";
         }
         var idx = (int)current;
@@ -67,7 +63,7 @@ internal static class SettingsGrid
         if (ImGui.Combo(id, ref idx, labels, labels.Length) && idx is >= 0 and < 8)
             current = (PartyRole)idx;
         if (ImGui.IsItemHovered())
-            ImGui.SetTooltip("Which seat the rows below are for. Each seat keeps its own settings; everyone left on Random gets the fight's usual roll.");
+            ImGui.SetTooltip("下面的項目屬於哪個位置。每個位置各自保留設定，留在「隨機」的人照原本的方式抽選。");
         return current;
     }
 
@@ -77,7 +73,7 @@ internal static class SettingsGrid
     {
         if (!PerRole.SeatsActive || setting.Describe() is not { } text) return;
         Row(label);
-        ImGui.TextDisabled(text);
+        ImGui.TextDisabled(Values(text));
     }
 
     // Combinations the fight can't produce, shown while the host is still editing rather than
@@ -86,24 +82,45 @@ internal static class SettingsGrid
     {
         if (!conflicts.Any) return;
         foreach (var problem in conflicts.Problems)
-            ImGui.TextColored(new Vector4(1f, 0.45f, 0.35f, 1f), $"Can't happen: {problem}");
+            ImGui.TextColored(new Vector4(1f, 0.45f, 0.35f, 1f), $"無法成立：{Problem(problem)}");
     }
 
-    // Begin a new option row: writes the label in column 0 and leaves the cursor
-    // in column 1, ready for the option widgets.
-    public static void Row(string label)
+    // "MT Yes, OT No": each value is looked up without its seat.
+    internal static string Values(string text) => string.Join("、", text.Split(", ").Select(part =>
+        Array.Find(RoleLabels, role => part.StartsWith($"{role} ", StringComparison.Ordinal)) is { } seat
+            ? $"{seat} {Word(part[(seat.Length + 1)..])}" : Word(part)));
+
+    // A setting's name or value. These few are also the names of actions and statuses, which stay as
+    // they are everywhere else, so the shared table can't hold them.
+    internal static string Word(string text) => text switch
     {
-        ImGui.TableNextRow();
-        ImGui.TableSetColumnIndex(0);
-        ImGui.AlignTextToFramePadding();   // vertically center label against the radio buttons
-        ImGui.TextUnformatted(label);
-        ImGui.TableSetColumnIndex(1);
+        "Fire" => "火",
+        "Aero" => "風",
+        "Headwind" => "逆風",
+        "Tailwind" => "順風",
+        "Bait" => "誘導",
+        "Tether" => "連線",
+        "Assignment" => "分工",
+        "Order" => "順序",
+        "Rotation" => "旋轉",
+        _ => ZhTw.Text(text),
+    };
+
+    // "MT, OT all want ...": the sentence is looked up without the seats it starts with.
+    internal static string Problem(string text)
+    {
+        var words = text.Split(' ');
+        var seats = words.TakeWhile(word => RoleLabels.Contains(word.TrimEnd(','))).ToArray();
+        return seats.Length == 0 ? ZhTw.Text(text) : $"{string.Join(' ', seats)} {ZhTw.Text(string.Join(' ', words.Skip(seats.Length)))}";
     }
+
+    // Begin a new option row: the widgets after it are its options.
+    public static void Row(string label) => ImGui.GridRow(label);
 
     // A per-player row. Solo it is one of the scenario panel's own rows, so it starts with a
     // capital; with seats it reads after the seat picker.
     public static void PlayerRow(string label) =>
         Row(PerRole.SeatsActive ? label : char.ToUpperInvariant(label[0]) + label[1..]);
 
-    public static void End() => ImGui.EndTable();
+    public static void End() => ImGui.EndGrid();
 }

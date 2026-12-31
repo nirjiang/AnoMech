@@ -1,6 +1,7 @@
 using System.Linq;
 using AnoMech.Core.Game.Party;
-using Dalamud.Bindings.ImGui;
+using AnoMech.Localization;
+using ImGui = AnoMech.NativeUi.SettingsUi;
 
 namespace AnoMech.Scenarios.Uwu.PrimalRoulette;
 
@@ -15,7 +16,7 @@ public sealed class PrimalRouletteSettingsWindow
     public void Draw()
     {
         var solo = !PerRole.SeatsActive;
-        if (ImGui.Button("Auto"))
+        if (ImGui.Button("全部隨機"))
         {
             Overrides.Order = null;
             if (solo) Overrides.Viscous.Mine = null;
@@ -29,7 +30,7 @@ public sealed class PrimalRouletteSettingsWindow
 
     public void DrawPerPlayer()
     {
-        if (ImGui.Button("Auto"))
+        if (ImGui.Button("全部隨機"))
         {
             Overrides.Viscous.Clear();
         }
@@ -37,7 +38,7 @@ public sealed class PrimalRouletteSettingsWindow
         {
             editingSeat = SettingsGrid.SeatRow("##primalrouletteseat", editingSeat);
             DrawPlayerRows();
-            SettingsGrid.ForcedRecapRow("Viscous set:", Overrides.Viscous);
+            SettingsGrid.ForcedRecapRow("已指定 Viscous", Overrides.Viscous);
             SettingsGrid.End();
         }
         SettingsGrid.ConflictRows(Overrides.Validate());
@@ -45,17 +46,17 @@ public sealed class PrimalRouletteSettingsWindow
 
     private void DrawPlayerRows()
     {
-        UwuSettings.CarryRow("Viscous Aetheroplasm:", "viscous", Overrides.Viscous, editingSeat);
+        UwuSettings.CarryRow("Viscous Aetheroplasm", "viscous", Overrides.Viscous, editingSeat);
     }
 
     private void DrawOrder()
     {
-        SettingsGrid.Row("Roulette order:");
-        if (ImGui.RadioButton("Random##rouletteorder", Overrides.Order == null)) Overrides.Order = null;
+        SettingsGrid.Row("輪盤順序");
+        if (ImGui.RadioButton("隨機##rouletteorder", Overrides.Order == null)) Overrides.Order = null;
         for (var i = 0; i < PrimalRouletteState.Orders.Length; i++)
         {
             ImGui.SameLine();
-            var label = string.Join(" > ", PrimalRouletteState.Orders[i].Select(p => p.ToString()));
+            var label = string.Join(" > ", PrimalRouletteState.Orders[i].Select(p => ZhTw.Text(p.ToString())));
             if (ImGui.RadioButton($"{label}##rouletteorder{i}", Overrides.Order == i)) Overrides.Order = i;
         }
     }

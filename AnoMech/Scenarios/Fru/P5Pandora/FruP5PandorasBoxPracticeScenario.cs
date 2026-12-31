@@ -2,7 +2,7 @@ using System.Collections.Generic;
 using AnoMech.Core.Game;
 using AnoMech.Core.Game.Ai;
 using AnoMech.Core.SimObjects;
-using Dalamud.Bindings.ImGui;
+using ImGui = AnoMech.NativeUi.SettingsUi;
 
 namespace AnoMech.Scenarios.Fru.P5Pandora;
 
@@ -20,8 +20,7 @@ public sealed class FruP5PandorasBoxPracticeScenario : IDutyScenario
 
     public void DrawSettings()
     {
-        ImGui.TextWrapped($"Starts with Pandora on the field and Pandora's Box {FruP5PandoraScenario.BoxCheckpointAt:0}s later. "
-                          + "A tank's limit break 3 must cover the party as the bar ends. It ends on the Box and does not count as a P5 clear.");
+        ImGui.TextWrapped($"潘朵拉已在場上，{FruP5PandoraScenario.BoxCheckpointAt:0} 秒後施放 Pandora's Box。讀條結束時，坦克的 LB3 必須保護到全隊。練習到 Pandora's Box 為止，不算通過 P5。");
         Resources.DrawSettings(offersBoxRefill: true);
     }
 

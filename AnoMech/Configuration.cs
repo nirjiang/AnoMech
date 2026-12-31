@@ -21,6 +21,8 @@ public class Configuration : IPluginConfiguration
     public bool LastUmadJapan { get; set; }
     public bool KeepGoingAfterHits { get; set; } = false;
     public string LastSelectedScenario { get; set; } = "";
+    // Self-drawn windows the player has moved or folded, by name.
+    public System.Collections.Generic.Dictionary<string, NativeUi.NativeWindowPlace> NativeWindows { get; set; } = [];
 
     // The player's own multiplayer server (see AnoMech.Relay.Host/README.md), used instead of
     // DefaultRelay while UseCustomRelay is on. Kept while the default is picked, so switching

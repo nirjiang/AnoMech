@@ -12,7 +12,7 @@ using AnoMech.Core.SimObjects;
 using AnoMech.Scenarios.Fru.P4CrystallizeTime;
 using AnoMech.Scenarios.Fru.P4DarklitDragonsong;
 using AnoMech.Scenarios.Fru.P5CombatPreview;
-using Dalamud.Bindings.ImGui;
+using ImGui = AnoMech.NativeUi.SettingsUi;
 using static AnoMech.Scenarios.Fru.FruConstants;
 using Actions = AnoMech.Scenarios.Fru.P4UsurperAndOracle.FruP4UsurperAndOracleActions;
 
@@ -114,8 +114,7 @@ public sealed class FruP4UsurperAndOracleScenario : IDutyScenario
 
     public void DrawSettings()
     {
-        ImGui.TextWrapped("Experimental P4 stage, from Materialization through the enrage, cleared as both bosses are brought down. HP, damage, healing "
-                          + "and actions are uncalibrated prototype values. Player attacks use the Action sheet for targeting. Healing and mitigation use a limited kit.");
+        ImGui.TextWrapped("實驗性 P4，從 Materialization 開始，到時間切為止，兩隻王都擊倒即通關。HP、傷害、治療和技能都是尚未校準的原型數值。玩家攻擊依 Action 表決定目標，治療和減傷只支援部分技能。");
         ImGui.Text("Darklit Dragonsong");
         darklit.DrawSettings();
         ImGui.Text("Crystallize Time");

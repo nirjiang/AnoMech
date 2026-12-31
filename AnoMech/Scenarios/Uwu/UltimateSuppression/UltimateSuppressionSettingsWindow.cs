@@ -1,4 +1,4 @@
-using Dalamud.Bindings.ImGui;
+using ImGui = AnoMech.NativeUi.SettingsUi;
 
 namespace AnoMech.Scenarios.Uwu.UltimateSuppression;
 
@@ -8,7 +8,7 @@ public class UltimateSuppressionSettingsWindow
 
     public void Draw()
     {
-        if (ImGui.Button("Auto"))
+        if (ImGui.Button("全部隨機"))
         {
             ResetAll();
         }
@@ -23,8 +23,8 @@ public class UltimateSuppressionSettingsWindow
     private void DrawAssignment()
     {
         var v = Overrides.Assignment;
-        SettingsGrid.Row("Assignment (Non-Tank Only):");
-        if (ImGui.RadioButton("Auto##assignment", v == UltimateSuppressionAssignment.Auto)) Overrides.Assignment = UltimateSuppressionAssignment.Auto;
+        SettingsGrid.Row("分配（坦克除外）");
+        if (ImGui.RadioButton("隨機##assignment", v == UltimateSuppressionAssignment.Auto)) Overrides.Assignment = UltimateSuppressionAssignment.Auto;
         ImGui.SameLine();
         if (ImGui.RadioButton("Light Pillar##assignment", v == UltimateSuppressionAssignment.LightPillar)) Overrides.Assignment = UltimateSuppressionAssignment.LightPillar;
         ImGui.SameLine();

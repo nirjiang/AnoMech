@@ -1,5 +1,5 @@
 using AnoMech.Core.Game.Party;
-using Dalamud.Bindings.ImGui;
+using ImGui = AnoMech.NativeUi.SettingsUi;
 
 namespace AnoMech.Scenarios.Fru.P2LightRampant;
 
@@ -15,7 +15,7 @@ public sealed class FruP2LightRampantSettingsWindow
     public void Draw()
     {
         var solo = !PerRole.SeatsActive;
-        if (ImGui.Button("Auto")) ResetAll();
+        if (ImGui.Button("全部隨機")) ResetAll();
         if (SettingsGrid.Begin("##frup2lightrampant"))
         {
             if (solo) DrawDuty();
@@ -27,12 +27,12 @@ public sealed class FruP2LightRampantSettingsWindow
 
     public void DrawPerPlayer()
     {
-        if (ImGui.Button("Auto")) Overrides.Duty.Clear();
+        if (ImGui.Button("全部隨機")) Overrides.Duty.Clear();
         if (SettingsGrid.Begin("##frup2lightrampantplayers"))
         {
             editingSeat = SettingsGrid.SeatRow("##lrseat", editingSeat);
             DrawDuty();
-            SettingsGrid.ForcedRecapRow("Duties set:", Overrides.Duty);
+            SettingsGrid.ForcedRecapRow("已指定任務", Overrides.Duty);
             SettingsGrid.End();
         }
         SettingsGrid.ConflictRows(Overrides.Validate());
@@ -49,33 +49,33 @@ public sealed class FruP2LightRampantSettingsWindow
     private void DrawDuty()
     {
         var v = Overrides.Duty.Effective(editingSeat);
-        SettingsGrid.PlayerRow("duty:");
-        if (ImGui.RadioButton("Auto##lrduty", v == null)) Overrides.Duty.Set(editingSeat, null);
+        SettingsGrid.PlayerRow("任務");
+        if (ImGui.RadioButton("隨機##lrduty", v == null)) Overrides.Duty.Set(editingSeat, null);
         ImGui.SameLine();
-        if (ImGui.RadioButton("Tether##lrduty", v == LightRampantDuty.Tether)) Overrides.Duty.Set(editingSeat, LightRampantDuty.Tether);
+        if (ImGui.RadioButton("連線##lrduty", v == LightRampantDuty.Tether)) Overrides.Duty.Set(editingSeat, LightRampantDuty.Tether);
         ImGui.SameLine();
-        if (ImGui.RadioButton("Bait##lrduty", v == LightRampantDuty.Bait)) Overrides.Duty.Set(editingSeat, LightRampantDuty.Bait);
+        if (ImGui.RadioButton("誘導##lrduty", v == LightRampantDuty.Bait)) Overrides.Duty.Set(editingSeat, LightRampantDuty.Bait);
     }
 
     private void DrawOrbs()
     {
         var v = Overrides.NorthOrbsFirst;
-        SettingsGrid.Row("First orbs:");
-        if (ImGui.RadioButton("Auto##lrorbs", v == null)) Overrides.NorthOrbsFirst = null;
+        SettingsGrid.Row("第一波光球");
+        if (ImGui.RadioButton("隨機##lrorbs", v == null)) Overrides.NorthOrbsFirst = null;
         ImGui.SameLine();
-        if (ImGui.RadioButton("North##lrorbs", v == true)) Overrides.NorthOrbsFirst = true;
+        if (ImGui.RadioButton("北##lrorbs", v == true)) Overrides.NorthOrbsFirst = true;
         ImGui.SameLine();
-        if (ImGui.RadioButton("South##lrorbs", v == false)) Overrides.NorthOrbsFirst = false;
+        if (ImGui.RadioButton("南##lrorbs", v == false)) Overrides.NorthOrbsFirst = false;
     }
 
     private void DrawBanish()
     {
         var v = Overrides.Pairs;
-        SettingsGrid.Row("Banish III:");
-        if (ImGui.RadioButton("Auto##lrbanish", v == null)) Overrides.Pairs = null;
+        SettingsGrid.Row("Banish III");
+        if (ImGui.RadioButton("隨機##lrbanish", v == null)) Overrides.Pairs = null;
         ImGui.SameLine();
-        if (ImGui.RadioButton("Pairs##lrbanish", v == true)) Overrides.Pairs = true;
+        if (ImGui.RadioButton("兩人分傷##lrbanish", v == true)) Overrides.Pairs = true;
         ImGui.SameLine();
-        if (ImGui.RadioButton("Spread##lrbanish", v == false)) Overrides.Pairs = false;
+        if (ImGui.RadioButton("分散##lrbanish", v == false)) Overrides.Pairs = false;
     }
 }

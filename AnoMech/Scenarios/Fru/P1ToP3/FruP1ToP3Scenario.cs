@@ -6,7 +6,7 @@ using AnoMech.Core.Game.Ai;
 using AnoMech.Core.SimObjects;
 using AnoMech.Scenarios.Fru.P1ToP2;
 using AnoMech.Scenarios.Fru.P3Oracle;
-using Dalamud.Bindings.ImGui;
+using ImGui = AnoMech.NativeUi.SettingsUi;
 
 namespace AnoMech.Scenarios.Fru.P1ToP3;
 
@@ -30,8 +30,7 @@ public sealed class FruP1ToP3Scenario : IDutyScenario
     public bool VictoryReached => oracleStage && oracle.VictoryReached;
 
     public void DrawSettings()
-        => ImGui.TextWrapped("Experimental P1 to P3 as one fight: each stage follows the last on the same HP, MP and cooldowns, and it ends at "
-                             + "Memory's End. Timelines, positions, HP and damage are uncalibrated prototype values.");
+        => ImGui.TextWrapped("實驗性 P1 到 P3 連續戰鬥：每個階段沿用上一階段的 HP、MP 和冷卻，到 Memory's End 結束。時間軸、站位、HP 和傷害都是尚未校準的原型數值。");
 
     public void Run(SimWorld worldParam, int? selectedAiParam)
     {

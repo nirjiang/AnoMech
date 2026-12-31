@@ -1,5 +1,5 @@
 using AnoMech.Core.Game.Party;
-using Dalamud.Bindings.ImGui;
+using ImGui = AnoMech.NativeUi.SettingsUi;
 
 namespace AnoMech.Scenarios.Fru.P4DarklitDragonsong;
 
@@ -10,7 +10,7 @@ public sealed class FruP4DarklitDragonsongJpSettingsWindow
     // The full duty has one strat here, so it picks the Somber Dance tank as a setting.
     public void Draw(bool somberDanceTank = false)
     {
-        if (ImGui.Button("Auto"))
+        if (ImGui.Button("全部隨機"))
         {
             Overrides.EastWing = null;
             Overrides.UsurperNorth = null;
@@ -20,24 +20,24 @@ public sealed class FruP4DarklitDragonsongJpSettingsWindow
         {
             SettingsGrid.FightOnlyNote();
             var north = Overrides.UsurperNorth;
-            SettingsGrid.Row("Shiva opening:");
-            if (ImGui.RadioButton("Random##dlopening", north == null)) Overrides.UsurperNorth = null;
+            SettingsGrid.Row("希瓦開場位置");
+            if (ImGui.RadioButton("隨機##dlopening", north == null)) Overrides.UsurperNorth = null;
             ImGui.SameLine();
-            if (ImGui.RadioButton("North##dlopening", north == true)) Overrides.UsurperNorth = true;
+            if (ImGui.RadioButton("北##dlopening", north == true)) Overrides.UsurperNorth = true;
             ImGui.SameLine();
-            if (ImGui.RadioButton("South (opposite Fragment)##dlopening", north == false)) Overrides.UsurperNorth = false;
+            if (ImGui.RadioButton("南（Fragment 對面）##dlopening", north == false)) Overrides.UsurperNorth = false;
             var v = Overrides.EastWing;
-            SettingsGrid.Row("Hallowed Wings:");
-            if (ImGui.RadioButton("Auto##dlwing", v == null)) Overrides.EastWing = null;
+            SettingsGrid.Row("Hallowed Wings");
+            if (ImGui.RadioButton("隨機##dlwing", v == null)) Overrides.EastWing = null;
             ImGui.SameLine();
-            if (ImGui.RadioButton("East##dlwing", v == true)) Overrides.EastWing = true;
+            if (ImGui.RadioButton("東##dlwing", v == true)) Overrides.EastWing = true;
             ImGui.SameLine();
-            if (ImGui.RadioButton("West##dlwing", v == false)) Overrides.EastWing = false;
+            if (ImGui.RadioButton("西##dlwing", v == false)) Overrides.EastWing = false;
             if (somberDanceTank)
             {
                 var tank = Overrides.SomberDanceTank;
-                SettingsGrid.Row("Somber Dance bait:");
-                if (ImGui.RadioButton("Strat##dlsomber", tank == null)) Overrides.SomberDanceTank = null;
+                SettingsGrid.Row("Somber Dance 誘導");
+                if (ImGui.RadioButton("依打法##dlsomber", tank == null)) Overrides.SomberDanceTank = null;
                 ImGui.SameLine();
                 if (ImGui.RadioButton("MT##dlsomber", tank == PartyRole.MainTank)) Overrides.SomberDanceTank = PartyRole.MainTank;
                 ImGui.SameLine();

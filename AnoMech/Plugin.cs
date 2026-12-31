@@ -1,6 +1,5 @@
 using System;
 using System.Diagnostics;
-using System.Numerics;
 using System.Threading;
 using System.Threading.Tasks;
 using AnoMech.Core;
@@ -10,11 +9,12 @@ using AnoMech.Core.Native.Implementations.Interop;
 using AnoMech.Core.Native.Implementations.Pointers;
 using AnoMech.Core.Native.Interfaces;
 using AnoMech.Multiplayer;
+using AnoMech.NativeUi;
 using AnoMech.Windows;
-using Dalamud.Bindings.ImGui;
 using Dalamud.Game.Command;
 using Dalamud.Game.DutyState;
-using Dalamud.Interface.Utility;
+using Dalamud.Interface.Textures;
+using Dalamud.Interface.Textures.TextureWraps;
 using Dalamud.Interface.Windowing;
 using Dalamud.IoC;
 using Dalamud.Plugin;
@@ -55,16 +55,16 @@ public sealed class Plugin : IAsyncDalamudPlugin
     internal static MultiplayerManager Multiplayer { get; private set; } = null!;
     internal RunController Runs { get; private set; } = null!;
 
-    private readonly WindowSystem windowSystem = new("AnoMech");
-
     // Plugin-lifetime singletons, static like the PluginServices above so sim code reaches them
     // without a Plugin reference.
     internal static LogManager LogManager { get; private set; } = null!;
-    private ConfigWindow ConfigWindow { get; init; }
     private MainWindow MainWindow { get; init; }
     private FailureBanner? FailureBanner { get; init; }
+    private NativeWindows NativeWindows { get; init; }
 #if DEBUG
+    private readonly WindowSystem windowSystem = new("AnoMech");
     private DamageDebugWindow DamageDebugWindow { get; init; }
+    private DebugToolsWindow DebugToolsWindow { get; init; }
 #endif
 
     private OpcodeUpdater? opcodeUpdater;
@@ -87,24 +87,19 @@ public sealed class Plugin : IAsyncDalamudPlugin
             Multiplayer = new MultiplayerManager();
             Runs = new RunController(Game, Multiplayer);
             if (Config.EnableUserActions) Natives.UserActions.Enable();
-            ConfigWindow = new ConfigWindow(this);
             MainWindow = new MainWindow(this);
-
-            windowSystem.AddWindow(ConfigWindow);
-            windowSystem.AddWindow(MainWindow);
-            windowSystem.AddWindow(MainWindow.ScenarioPanel);
-            windowSystem.AddWindow(MainWindow.PartyPanel);
-            windowSystem.AddWindow(MainWindow.CustomPanel);
-            FailureBanner = new FailureBanner();
-            windowSystem.AddWindow(FailureBanner);
-            windowSystem.AddWindow(new RaiseOfferWindow());
+            FailureBanner = new FailureBanner(UploadPicture, () => ChatGui.PrintError("[AnoMech] 失敗橫幅繪製失敗，下次機制失敗時會再試。"));
+            NativeWindows = new NativeWindows(MainWindow, LogManager.OpenLogsFolder, UploadPicture,
+                () => ChatGui.PrintError("[AnoMech] 介面繪製失敗，輸入 /anomech 可重新開啟。"));
 #if DEBUG
             DamageDebugWindow = new DamageDebugWindow(this);
             windowSystem.AddWindow(DamageDebugWindow);
+            DebugToolsWindow = new DebugToolsWindow(this);
+            windowSystem.AddWindow(DebugToolsWindow);
 #endif
 
             if (Config.OpenSimMenuOnInn && ZoneControl.IsInInn())
-                MainWindow.IsOpen = true;
+                NativeWindows.Practice.IsOpen = true;
 
             CommandManager.AddHandler(CommandName, new CommandInfo(OnCommand)
             {
@@ -116,8 +111,11 @@ public sealed class Plugin : IAsyncDalamudPlugin
             });
             commandsRegistered = true;
 
+#if DEBUG
             PluginInterface.UiBuilder.Draw += windowSystem.Draw;
-            PluginInterface.UiBuilder.Draw += DrawPracticeIssues;
+#endif
+            PluginInterface.UiBuilder.Draw += FailureBanner.Draw;
+            PluginInterface.UiBuilder.Draw += NativeWindows.Draw;
             Framework.Update += OnFrameworkUpdate;
 
             PluginInterface.UiBuilder.OpenConfigUi += ToggleConfigUi;
@@ -218,8 +216,11 @@ public sealed class Plugin : IAsyncDalamudPlugin
 
     private void DisposeSubsystems()
     {
+#if DEBUG
         PluginInterface.UiBuilder.Draw -= windowSystem.Draw;
-        PluginInterface.UiBuilder.Draw -= DrawPracticeIssues;
+#endif
+        if (FailureBanner != null) PluginInterface.UiBuilder.Draw -= FailureBanner.Draw;
+        if (NativeWindows != null) PluginInterface.UiBuilder.Draw -= NativeWindows.Draw;
         Framework.Update -= OnFrameworkUpdate;
         PluginInterface.UiBuilder.OpenConfigUi -= ToggleConfigUi;
         PluginInterface.UiBuilder.OpenMainUi -= ToggleMainUi;
@@ -229,7 +230,9 @@ public sealed class Plugin : IAsyncDalamudPlugin
         DutyState.DutyWiped -= OnDutyWiped;
         DutyState.DutyCompleted -= OnDutyCompleted;
 
+#if DEBUG
         windowSystem.RemoveAllWindows();
+#endif
 
         TimelineDebug.Shutdown();
         Multiplayer?.Dispose();
@@ -238,11 +241,12 @@ public sealed class Plugin : IAsyncDalamudPlugin
         GameNatives.DisposeGroundVfx();
         opcodeUpdater?.Dispose();
         LogManager?.Dispose();
-        ConfigWindow?.Dispose();
         MainWindow?.Dispose();
         FailureBanner?.Dispose();
+        NativeWindows?.Dispose();
 #if DEBUG
         DamageDebugWindow?.Dispose();
+        DebugToolsWindow?.Dispose();
 #endif
 
         if (commandsRegistered)
@@ -285,35 +289,7 @@ public sealed class Plugin : IAsyncDalamudPlugin
         catch (Exception e) { DiagnosticLog.Warn($"[Plugin] Multiplayer.Tick threw: {e}"); }
     }
 
-    private static readonly Vector4 PlayerIssueColor = new(1f, 0.8f, 0.3f, 1f);
-    private int practiceIssuesShown;
-
-    private void DrawPracticeIssues()
-    {
-        if (!Game.ShowPracticeIssues)
-        {
-            practiceIssuesShown = 0;
-            return;
-        }
-        ImGui.SetNextWindowSize(new Vector2(360, 200) * ImGuiHelpers.GlobalScale, ImGuiCond.FirstUseEver);
-        var issues = Game.PracticeIssues;
-        var open = true;
-        if (ImGui.Begin("Practice issues###AnoMechPracticeIssues", ref open))
-        {
-            ImGui.PushTextWrapPos(0f);
-            for (var i = 0; i < issues.Count; i++)
-            {
-                var line = $"{issues[i].Time:F2}s  {issues[i].Description}";
-                if (issues[i].IsPlayer) ImGui.TextColored(PlayerIssueColor, line);
-                else ImGui.TextUnformatted(line);
-            }
-            ImGui.PopTextWrapPos();
-            if (issues.Count > practiceIssuesShown) ImGui.SetScrollHereY(1f);
-            practiceIssuesShown = issues.Count;
-        }
-        ImGui.End();
-        if (!open) Game.DismissPracticeIssues();
-    }
+    private static IDalamudTextureWrap UploadPicture(RawImageSpecification specs, byte[] pixels) => TextureProvider.CreateFromRaw(specs, pixels, "AnoMech panel");
 
     private void OnTerritoryChanged(uint territory)
     {
@@ -328,11 +304,11 @@ public sealed class Plugin : IAsyncDalamudPlugin
 
         if (!isInn)
         {
-            MainWindow.IsOpen = false;
+            NativeWindows.CloseWithPractice();
             return;
         }
         if (Config.OpenSimMenuOnInn)
-            MainWindow.IsOpen = true;
+            NativeWindows.Practice.IsOpen = true;
     }
 
     private void OnLogout(int type, int code) => ZoneControl.NoteLogout(type, code);
@@ -351,11 +327,11 @@ public sealed class Plugin : IAsyncDalamudPlugin
         switch (args.Trim())
         {
             case "config":
-                ConfigWindow.Toggle();
+                ToggleConfigUi();
                 break;
             case "mp":
             case "multiplayer":
-                MainWindow.OpenMultiplayer();
+                NativeWindows.ShowMultiplayer();
                 break;
             case "start":
                 Runs.Start(MainWindow.Selection, solo: false);
@@ -370,17 +346,17 @@ public sealed class Plugin : IAsyncDalamudPlugin
                 Runs.Leave();
                 break;
             default:
-                MainWindow.Toggle();
+                ToggleMainUi();
                 break;
         }
     }
 
-    public void ToggleConfigUi() => ConfigWindow.Toggle();
-    public void ToggleMainUi() => MainWindow.Toggle();
+    public void ToggleConfigUi() => NativeWindows.Settings.IsOpen ^= true;
+    public void ToggleScenarioSettings() => NativeWindows.ScenarioSettings.IsOpen ^= true;
+#if DEBUG
+    public void ToggleDebugTools() => DebugToolsWindow.Toggle();
+#endif
+    public void ToggleMainUi() => NativeWindows.TogglePractice();
 
-    public void OpenSettings()
-    {
-        ConfigWindow.IsOpen = true;
-        ConfigWindow.BringToFront();
-    }
+    public void OpenSettings() => NativeWindows.ShowSettings();
 }

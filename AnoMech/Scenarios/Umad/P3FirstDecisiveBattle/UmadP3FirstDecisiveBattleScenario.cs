@@ -9,7 +9,7 @@ using AnoMech.Scenarios.Umad.P3LimitCut;
 using AnoMech.Core.Game.Ai;
 using AnoMech.Core.Game.Party;
 using AnoMech.Core.SimObjects;
-using Dalamud.Bindings.ImGui;
+using ImGui = AnoMech.NativeUi.SettingsUi;
 using static AnoMech.Scenarios.Umad.UmadConstants;
 using A = AnoMech.Scenarios.Umad.P3FirstDecisiveBattle.UmadP3FirstDecisiveBattleActions;
 

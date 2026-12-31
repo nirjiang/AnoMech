@@ -11,7 +11,7 @@ using AnoMech.Core.Native.Interfaces;
 using AnoMech.Core.SimObjects;
 using AnoMech.Scenarios.Fru.P3Apocalypse;
 using AnoMech.Scenarios.Fru.P3UltimateRelativity;
-using Dalamud.Bindings.ImGui;
+using ImGui = AnoMech.NativeUi.SettingsUi;
 using static AnoMech.Scenarios.Fru.FruConstants;
 using Actions = AnoMech.Scenarios.Fru.FruActions;
 
@@ -76,7 +76,7 @@ public sealed class FruP3OracleScenario : IDutyScenario
 
     public void DrawSettings()
     {
-        ImGui.TextWrapped("Experimental P3 stage, from Hell's Judgment through Memory's End.");
+        ImGui.TextWrapped("實驗性 P3，從 Hell's Judgment 開始，到 Memory's End。");
         Resources.DrawSettings();
     }
 

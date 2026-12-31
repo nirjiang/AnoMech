@@ -1,4 +1,10 @@
 using System.Numerics;
+using System.Reflection;
+using System.Text.Json;
+using AnoMech.Multiplayer;
+using AnoMech.Localization;
+using Dalamud.Game.Text;
+using Dalamud.Plugin.Services;
 using AnoMech.Core.Combat;
 using AnoMech.Core.EnemyActions;
 using AnoMech.Core.Game;
@@ -852,12 +858,16 @@ public class DutyCombatTests
         Assert.That(combat.Hp(bot), Is.EqualTo(combat.MaxHp(bot)));
         Assert.That(duty.Deaths, Is.Empty);
         Assert.That(practice.Streak, Is.Zero);
-        Assert.That(practice.AutoRestart, Is.False);
+        Assert.That(practice.AutoRestart, Is.True);
         var issues = duty.Game.PracticeIssues;
         Assert.That(issues.Select(i => i.IsPlayer), Is.EqualTo(new[] { true, false }));
-        Assert.That(issues[0].Description, Does.Contain("NE 5.0y"));
-        practice.AutoRestart = true;
+        Assert.That(issues[0].Target, Is.EqualTo("You"));
+        Assert.That(issues[0].Role, Is.EqualTo(duty.Player.Role.ToString()));
+        Assert.That(issues[0].Position, Is.EqualTo("NE 5.0y (X 3.0, Z -4.0)"));
+        Assert.That(issues[0].Description, Is.EqualTo($"You ({duty.Player.Role}): {issues[0].Reason} | {issues[0].Position}"));
+        Assert.That(duty.Game.LastRun!.Issues[0], Is.SameAs(issues[0]));
         duty.Game.World.ReportMistake("missed mechanic");
+        Assert.That(issues[2].Reason, Is.EqualTo("missed mechanic"));
         Assert.That(practice.AutoRestart, Is.False);
         duty.RunFor(6f);
         Assert.That(duty.Game.Status, Is.EqualTo(SessionStatus.RunningWithMistake));
@@ -869,6 +879,65 @@ public class DutyCombatTests
         duty.Game.StartScenario(duty.Params(22));
         duty.Frame();
         Assert.That(duty.Game.PracticeIssues, Is.Empty);
+    }
+
+    private sealed class DisconnectedLobby : IDisposable
+    {
+        private readonly AnoMech.Multiplayer.MultiplayerManager previous = Plugin.Multiplayer;
+
+        public DisconnectedLobby() => DalamudServices.Install(nameof(Plugin.Multiplayer), null!);
+
+        public void Dispose() => DalamudServices.Install(nameof(Plugin.Multiplayer), previous);
+    }
+
+    [TestCase(false, false)]
+    [TestCase(true, false)]
+    [TestCase(false, true)]
+    [TestCase(true, true)]
+    public void KeepGoingAdvancesTheSetOrRestartsAfterAHitOrFall(bool fall, bool inSet)
+    {
+        using var lobby = new DisconnectedLobby();
+        using var duty = new DutyHarness(debugBot: false);
+        var practice = new PracticeLoop(duty.Game);
+        Plugin.Config.KeepGoingAfterHits = true;
+        if (inSet)
+        {
+            duty.Game.ZoneIn(duty.Scenario.Phase.Zone, SessionMode.Local);
+            duty.Frame();
+            practice.StartSet([duty.Params(11), duty.Params(22)]);
+            duty.Frame();
+        }
+        else
+        {
+            duty.Start(seed: 11);
+            practice.AutoRestart = true;
+        }
+
+        var combat = duty.Combat;
+        if (fall)
+        {
+            combat.SetHp(duty.Player, 1);
+            duty.Player.SetPosition(new Vector3(3f, -6f, -4f));
+            duty.Frame();
+            Assert.That(duty.Player.Position, Is.EqualTo(Vector3.Zero));
+            Assert.That(duty.Game.PracticeIssues.Single().Description, Does.Contain("Fell off the arena").And.Contain("NE 5.0y"));
+        }
+        else
+        {
+            combat.Commit(duty.Player, uint.MaxValue);
+            combat.DieIfAtZero(duty.Player, FruActions.PandoraAutoAttack);
+        }
+
+        Assert.That(combat.Hp(duty.Player), Is.EqualTo(combat.MaxHp(duty.Player)));
+        Assert.That(duty.Deaths, Is.Empty);
+        Assert.That(duty.Game.PracticeIssues.Single().IsPlayer, Is.True);
+        Assert.That(practice.InSet, Is.EqualTo(inSet));
+        Assert.That(practice.AutoRestart, Is.EqualTo(!inSet));
+        combat.DealBossDamage(combat.BossHp);
+        duty.RunUntil(() => duty.Starts == 2, 1f, "the next practice run");
+        Assert.That(duty.Game.LastRun!.Seed, Is.EqualTo(inSet ? 22 : 11));
+        Assert.That(practice.SetIndex, Is.EqualTo(inSet ? 1 : 0));
+        Assert.That(practice.Streak, Is.Zero);
     }
 
     [Test]
@@ -955,6 +1024,83 @@ public class DutyCombatTests
         Assert.That(duty.Game.PracticeIssues, Is.Empty);
         manager.LeaveSession();
         Assert.That(duty.Game.PracticeIssues, Is.Empty);
+    }
+
+    [TestCase(false, false, SessionMode.Local, false)]
+    [TestCase(true, false, SessionMode.Local, true)]
+    [TestCase(false, true, SessionMode.Local, true)]
+    [TestCase(false, true, SessionMode.Host, false)]
+    public void DutyLogsReflectEffectiveGodMode(bool godMode, bool keepGoing, SessionMode mode, bool protectedSeat)
+    {
+        using var lobby = new DisconnectedLobby();
+        using var duty = new DutyHarness();
+        duty.Game.GodMode = godMode;
+        Plugin.Config.KeepGoingAfterHits = keepGoing;
+        duty.Start(mode);
+        var lines = ((TraceLog)(object)Plugin.Log).Lines;
+        Assert.That(lines.Single(line => line.Contains("] start: ")), Does.Contain($" godmode={protectedSeat} "));
+        Assert.That(duty.Game.Kill(duty.Player, "test"), Is.EqualTo(!protectedSeat));
+        duty.Game.World.Fail("terminal");
+        var result = lines.Single(line => line.Contains("] result at "));
+        Assert.That(result, Does.Contain("failed: terminal"));
+        Assert.That(result.Contains("godmode on: deaths were reported, not applied."), Is.EqualTo(protectedSeat));
+    }
+
+    public class CapturedChat : DalamudServices.NullService
+    {
+        public List<string> Messages { get; } = [];
+
+        protected override object? Invoke(MethodInfo? method, object?[]? args)
+        {
+            if (args is [XivChatEntry entry, ..]) Messages.Add(entry.Message.TextValue);
+            return base.Invoke(method, args);
+        }
+    }
+
+    [Test]
+    public void TranslatingADeathLeavesTheChatLogAndMultiplayerCauseIntact()
+    {
+        using var lobby = new DisconnectedLobby();
+        using var duty = new DutyHarness();
+        duty.Start();
+        const string cause = "Fire (not enough mitigation)";
+        string? sent = null;
+        duty.Game.PartyMemberKilled += (_, reason, _, _) => sent = reason;
+        var previous = Plugin.ChatGui;
+        var chat = DispatchProxy.Create<IChatGui, CapturedChat>();
+        DalamudServices.Install(nameof(Plugin.ChatGui), chat);
+        try
+        {
+            Assert.That(duty.Game.Kill(duty.Player, cause), Is.True);
+            var issue = duty.Game.LastRun!.Issues.Single();
+            Assert.That(ZhTw.Text(issue.Reason), Is.EqualTo("Fire（減傷不足）"));
+            Assert.That(issue.Target, Is.EqualTo("You"));
+            Assert.That(issue.Role, Is.EqualTo(duty.Player.Role.ToString()));
+            Assert.That(issue.Description, Is.EqualTo($"You died: {cause}"));
+            Assert.That(((CapturedChat)(object)chat).Messages, Does.Contain($"[AnoMech] You died: {cause}"));
+            Assert.That(sent, Is.EqualTo(cause));
+            var wire = JsonSerializer.Serialize<MpMessage>(new RoleKilledMessage(duty.Player.Role, sent!));
+            Assert.That(JsonSerializer.Deserialize<MpMessage>(wire), Is.EqualTo(new RoleKilledMessage(duty.Player.Role, cause)));
+            Assert.That(JsonSerializer.Serialize(issue), Is.EqualTo(JsonSerializer.Serialize(new { issue.Time, issue.Description, issue.IsPlayer })));
+            Assert.That(((TraceLog)(object)Plugin.Log).Lines.Any(line => line.Contains($" -- {cause}")), Is.True);
+        }
+        finally
+        {
+            DalamudServices.Install(nameof(Plugin.ChatGui), previous);
+        }
+    }
+
+    [Test]
+    public void EnablingKeepGoingAfterDeathDoesNotLabelTheWipeAsSpared()
+    {
+        using var lobby = new DisconnectedLobby();
+        using var duty = new DutyHarness();
+        duty.Start();
+        Assert.That(duty.Game.Kill(duty.Player, "test"), Is.True);
+        Plugin.Config.KeepGoingAfterHits = true;
+        duty.Frame();
+        var lines = ((TraceLog)(object)Plugin.Log).Lines;
+        Assert.That(lines.Single(line => line.Contains("] result at ")), Does.Contain("wiped:").And.Not.Contain("godmode on"));
     }
 
     [Test]

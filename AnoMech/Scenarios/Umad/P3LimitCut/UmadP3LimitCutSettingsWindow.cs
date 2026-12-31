@@ -1,7 +1,7 @@
 using System;
 using AnoMech.Core.Game.Party;
 using AnoMech.Scenarios.Umad.P3BlackHole;
-using Dalamud.Bindings.ImGui;
+using ImGui = AnoMech.NativeUi.SettingsUi;
 
 namespace AnoMech.Scenarios.Umad.P3LimitCut;
 
@@ -12,14 +12,14 @@ public sealed class UmadP3LimitCutSettingsWindow
     // Which seat the per-player rows are showing. UI state only; never broadcast.
     private PartyRole editingSeat = PartyRole.MainTank;
 
-    private static readonly string[] SpotLabels = ["Random", "S", "SE", "E", "NE", "N", "NW", "W", "SW"];
-    private static readonly string[] OrderLabels = ["Random", "Clockwise", "Counter-clockwise"];
-    private static readonly string[] NumberLabels = ["Random", "1", "2", "3", "4", "5", "6", "7", "8"];
-    private static readonly string[] WindLabels = ["Random", "Headwind", "Tailwind"];
-    private static readonly string[] BossSpotLabels = ["Random", "NE", "SE", "SW", "NW"];
+    private static readonly string[] SpotLabels = ["隨機", "南", "東南", "東", "東北", "北", "西北", "西", "西南"];
+    private static readonly string[] OrderLabels = ["隨機", "順時針", "逆時針"];
+    private static readonly string[] NumberLabels = ["隨機", "1", "2", "3", "4", "5", "6", "7", "8"];
+    private static readonly string[] WindLabels = ["隨機", "逆風", "順風"];
+    private static readonly string[] BossSpotLabels = ["隨機", "東北", "東南", "西南", "西北"];
     private static readonly int[] BossSpotValues = [3, 1, 7, 5];
     private static readonly string[] BaitLabels =
-        ["Phys ranged (default)", "Main tank", "Off tank", "Regen healer", "Shield healer", "Melee A", "Melee B", "Caster"];
+        ["D3（預設）", "MT", "ST", "H1", "H2", "D1", "D2", "D4"];
     private static readonly PartyRole[] BaitRoles =
     [
         PartyRole.MainTank, PartyRole.OffTank, PartyRole.RegenHealer, PartyRole.ShieldHealer,
@@ -31,7 +31,7 @@ public sealed class UmadP3LimitCutSettingsWindow
     public void Draw()
     {
         var solo = !PerRole.SeatsActive;
-        if (ImGui.Button("Auto"))
+        if (ImGui.Button("全部隨機"))
         {
             ResetAll();
             if (solo) ResetMine();
@@ -39,25 +39,25 @@ public sealed class UmadP3LimitCutSettingsWindow
 
         if (SettingsGrid.Begin("##p3limitcut"))
         {
-            SettingsGrid.Row("First clone:");
+            SettingsGrid.Row("第一個分身");
             var spot = (Overrides.StartSpot ?? -1) + 1;
             SettingsGrid.ItemWidth(140);
             if (ImGui.Combo("##lcstartspot", ref spot, SpotLabels, SpotLabels.Length))
                 Overrides.StartSpot = spot == 0 ? null : spot - 1;
 
-            SettingsGrid.Row("Clone order:");
+            SettingsGrid.Row("分身順序");
             var order = Overrides.Clockwise switch { true => 1, false => 2, null => 0 };
             SettingsGrid.ItemWidth(160);
             if (ImGui.Combo("##lcorder", ref order, OrderLabels, OrderLabels.Length))
                 Overrides.Clockwise = order switch { 1 => true, 2 => false, _ => null };
 
-            SettingsGrid.Row("Bosses held at:");
+            SettingsGrid.Row("王的位置");
             var boss = Overrides.BossSpot is { } b ? Array.IndexOf(BossSpotValues, b) + 1 : 0;
             SettingsGrid.ItemWidth(140);
             if (ImGui.Combo("##lcbossspot", ref boss, BossSpotLabels, BossSpotLabels.Length))
                 Overrides.BossSpot = boss == 0 ? null : BossSpotValues[boss - 1];
 
-            SettingsGrid.Row("Umbra Smash bait:");
+            SettingsGrid.Row("Umbra Smash 誘導");
             var bait = Overrides.BaitRole is { } r ? Array.IndexOf(BaitRoles, r) + 1 : 0;
             SettingsGrid.ItemWidth(180);
             if (ImGui.Combo("##lcbait", ref bait, BaitLabels, BaitLabels.Length))
@@ -72,13 +72,13 @@ public sealed class UmadP3LimitCutSettingsWindow
 
     public void DrawPerPlayer()
     {
-        if (ImGui.Button("Auto")) ResetPerPlayer();
+        if (ImGui.Button("全部隨機")) ResetPerPlayer();
         if (SettingsGrid.Begin("##p3limitcutplayers"))
         {
             editingSeat = SettingsGrid.SeatRow("##lcseat", editingSeat);
             DrawPlayerRows();
-            SettingsGrid.ForcedRecapRow("Numbers set:", Overrides.Number);
-            SettingsGrid.ForcedRecapRow("Winds set:", Overrides.Wind);
+            SettingsGrid.ForcedRecapRow("已指定號碼", Overrides.Number);
+            SettingsGrid.ForcedRecapRow("已指定風向", Overrides.Wind);
             SettingsGrid.End();
         }
         SettingsGrid.ConflictRows(Overrides.Validate());
@@ -86,15 +86,15 @@ public sealed class UmadP3LimitCutSettingsWindow
 
     private void DrawPlayerRows()
     {
-        var whose = PerRole.SeatsActive ? "" : "Your ";
+        var whose = PerRole.SeatsActive ? "" : "你的";
 
-        SettingsGrid.Row($"{whose}number:");
+        SettingsGrid.Row($"{whose}號碼");
         var number = Overrides.Number.Effective(editingSeat) ?? 0;
         SettingsGrid.ItemWidth(140);
         if (ImGui.Combo("##lcnumber", ref number, NumberLabels, NumberLabels.Length))
             Overrides.Number.Set(editingSeat, number == 0 ? null : number);
 
-        SettingsGrid.Row($"{whose}wind:");
+        SettingsGrid.Row($"{whose}風向");
         var wind = Overrides.Wind.Effective(editingSeat) switch { Wind.Headwind => 1, Wind.Tailwind => 2, _ => 0 };
         SettingsGrid.ItemWidth(140);
         if (ImGui.Combo("##lcwind", ref wind, WindLabels, WindLabels.Length))
@@ -129,20 +129,20 @@ public sealed class UmadP3LimitCutSettingsWindow
     {
         ImGui.Separator();
         var mpGuest = Plugin.Multiplayer is { IsConnected: true, IsHost: false };
-        ImGui.TextUnformatted("Thunder III plan (planning tank bots will follow):");
+        ImGui.TextUnformatted("Thunder III 安排（會規劃減傷的模擬坦克照此執行）");
         ImGui.BeginDisabled(mpGuest);
-        ImGui.TextUnformatted("After the charges (~38.6s):");
+        ImGui.TextUnformatted("衝撞後（約 38.6 秒）");
         ImGui.SameLine();
-        DrawThunderIIIOption("MT invulns both##lcthunder", ThunderIIIAssignment.MtInvulnsBoth);
+        DrawThunderIIIOption("MT 無敵吃兩下##lcthunder", ThunderIIIAssignment.MtInvulnsBoth);
         ImGui.SameLine();
-        DrawThunderIIIOption("OT invulns both##lcthunder", ThunderIIIAssignment.OtInvulnsBoth);
+        DrawThunderIIIOption("OT 無敵吃兩下##lcthunder", ThunderIIIAssignment.OtInvulnsBoth);
         ImGui.SameLine();
-        DrawThunderIIIOption("Share, MT first##lcthunder", ThunderIIIAssignment.ShareMtFirst);
+        DrawThunderIIIOption("分擔，MT 先吃##lcthunder", ThunderIIIAssignment.ShareMtFirst);
         ImGui.SameLine();
-        DrawThunderIIIOption("Share, OT first##lcthunder", ThunderIIIAssignment.ShareOtFirst);
+        DrawThunderIIIOption("分擔，OT 先吃##lcthunder", ThunderIIIAssignment.ShareOtFirst);
         ImGui.EndDisabled();
-        if (mpGuest && ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
-            ImGui.SetTooltip("Only the host's plan is used in multiplayer.");
+        if (mpGuest && ImGui.IsItemHovered())
+            ImGui.SetTooltip("多人連線時只採用主持人的安排。");
     }
 
     private void DrawThunderIIIOption(string label, ThunderIIIAssignment option)

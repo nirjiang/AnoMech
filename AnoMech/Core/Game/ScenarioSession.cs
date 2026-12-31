@@ -59,6 +59,7 @@ public sealed class ScenarioSession
     private float? finishedElapsed;
     private bool resultReported;
     private bool firstDeathShown;
+    private bool dutyDeathApplied;
     private bool freezeScheduled;
     // Godmode deaths never set deathOccurred, so this is the only mistake signal spanning both modes.
     private float? lastMistakeElapsed;
@@ -298,9 +299,16 @@ public sealed class ScenarioSession
     }
 
     // A death reported in this run, godmode or not: the first one's overlay, and the mistake mark.
-    public void OnDeathReported(string describedTarget, string cause)
+    public void OnDeathReported(string describedTarget, string cause) => OnDeathReported(describedTarget, cause, null);
+
+    internal void OnDeathReported(string describedTarget, string cause, ISimPartyMember? member)
     {
-        issues.Add(new RunIssue(elapsed, $"{describedTarget} died: {cause}"));
+        issues.Add(new RunIssue(elapsed, $"{describedTarget} died: {cause}")
+        {
+            Target = describedTarget,
+            Role = member?.Role.ToString(),
+            Reason = cause,
+        });
         if (!firstDeathShown)
         {
             firstDeathShown = true;
@@ -311,17 +319,28 @@ public sealed class ScenarioSession
 
     internal List<RunIssue> PracticeIssues { get; } = [];
 
-    internal void ReportPracticeIssue(string reason, SimCharacter? target, System.Numerics.Vector3? position = null)
+    internal void ReportPracticeIssue(string reason, SimCharacter? target, System.Numerics.Vector3? position = null, string? cause = null)
     {
+        var member = target as ISimPartyMember;
+        var explanation = cause ?? reason;
+        string? location = null;
         if (target is not null)
         {
             var p = position ?? target.Position;
             var distance = MathF.Sqrt(p.X * p.X + p.Z * p.Z);
             var sector = (int)MathF.Round(MathF.Atan2(p.X, -p.Z) * 4f / MathF.PI);
             var direction = distance < 0.05f ? "Center" : Directions[(sector + 8) % 8];
-            reason += $" | {direction} {distance:F1}y (X {p.X:F1}, Z {p.Z:F1})";
+            location = $"{direction} {distance:F1}y (X {p.X:F1}, Z {p.Z:F1})";
+            reason += $" | {location}";
         }
-        var issue = new RunIssue(elapsed, reason) { IsPlayer = target is SimPlayer };
+        var issue = new RunIssue(elapsed, reason)
+        {
+            IsPlayer = target is SimPlayer,
+            Target = member == null ? (target as SimEnemy)?.DisplayName : Game.DescribeName(member),
+            Role = member?.Role.ToString(),
+            Reason = explanation,
+            Position = location,
+        };
         issues.Add(issue);
         PracticeIssues.Add(issue);
         DiagnosticLog.Info($"[Practice] t={issue.Time:F2} {reason}");
@@ -369,7 +388,11 @@ public sealed class ScenarioSession
     // A death that took a member down; the first one freezes the run 5s later.
     public void OnKilled()
     {
-        if (Duty is not null) return;
+        if (Duty is not null)
+        {
+            dutyDeathApplied = true;
+            return;
+        }
         deathOccurred = true;
         ScheduleFreeze();
     }
@@ -409,6 +432,8 @@ public sealed class ScenarioSession
         if (Duty is not null) DiagnosticLog.Info($"[Run #{RunNumber}] end at t={endedClock:F2} ({endedBy}): {Result ?? "no result"}.");
     }
 
+    private static bool GodModeActive => Plugin.Game is { GodMode: true } or { KeepGoing: true };
+
     // A duty run's result goes to the log once, as it is reached, ahead of any teardown it causes.
     private void SetResult(string result)
     {
@@ -419,7 +444,7 @@ public sealed class ScenarioSession
             DiagnosticLog.Info($"[Run #{RunNumber}] result at t={endedClock ?? RunClock:F2}"
                                + (endedClock is null ? "" : " (after the run ended, at its last known time)")
                                + $": {result}; {issues.Count} issue(s)"
-                               + (Plugin.Game?.GodMode == true ? "; godmode on: deaths were reported, not applied." : "."));
+                               + (GodModeActive && !dutyDeathApplied ? "; godmode on: deaths were reported, not applied." : "."));
     }
 
     // What a duty run's acceptance depends on beside its seed; a peer runs the host's strat and settings.
@@ -430,7 +455,7 @@ public sealed class ScenarioSession
         if (Mode == SessionMode.Peer) return $"waymark={waymark} strat/settings=the host's";
         var strat = run.SelectedAi is { } ai && ai >= 0 && ai < Scenario.AiStrats.Count ? Scenario.AiStrats[ai].Name : "none";
         var settings = Scenario.SettingsOverrides is { } overrides ? ScenarioSettingsSync.Serialize(overrides) ?? "unserializable" : "none";
-        return $"strat={strat} waymark={waymark} godmode={Plugin.Game?.GodMode == true} tankMitigation={Mitigation.Required} settings={settings}";
+        return $"strat={strat} waymark={waymark} godmode={GodModeActive} tankMitigation={Mitigation.Required} settings={settings}";
     }
 
     private void StartMusic()
@@ -454,4 +479,8 @@ public sealed class ScenarioSession
 public sealed record RunIssue(float Time, string Description)
 {
     public bool IsPlayer { get; init; }
+    internal string? Target { get; init; }
+    internal string? Role { get; init; }
+    internal string? Position { get; init; }
+    internal string Reason { get => field ?? Description; init; }
 }

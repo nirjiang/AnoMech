@@ -3,7 +3,7 @@
 
   <PropertyGroup>
     <Authors>Yoruha</Authors>
-    <Version>0.5.3.5</Version>
+    <Version>0.5.3.7</Version>
     <Description>Simulate ultimate raid mechanics solo client-side</Description>
     <RootNamespace>AnoMech</RootNamespace>
     <PackageProjectUrl>https://github.com/anomek/AnoMech</PackageProjectUrl>
@@ -16,6 +16,7 @@
     <ProjectReference Include="../AnoMech.Relay/AnoMech.Relay.csproj" />
     <InternalsVisibleTo Include="AnoMech.Tests" />
     <AdditionalFiles Include="BannedSymbols.txt" />
+    <Reference Include="TerraFX.Interop.Windows" Private="false" />
   </ItemGroup>
 
   <ItemGroup>

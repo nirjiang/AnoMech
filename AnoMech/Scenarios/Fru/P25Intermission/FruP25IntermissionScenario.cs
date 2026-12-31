@@ -5,7 +5,7 @@ using System.Numerics;
 using AnoMech.Core.Game;
 using AnoMech.Core.Game.Ai;
 using AnoMech.Core.SimObjects;
-using Dalamud.Bindings.ImGui;
+using ImGui = AnoMech.NativeUi.SettingsUi;
 using static AnoMech.Scenarios.Fru.FruConstants;
 using static AnoMech.Scenarios.Fru.P25Intermission.FruP25IntermissionState;
 using static AnoMech.Scenarios.Fru.P25Intermission.FruP25IntermissionTimeline;
@@ -34,8 +34,8 @@ public sealed class FruP25IntermissionScenario : IScenario
     public void DrawSettings()
     {
         var speed = settings.CrystalBreakSpeed;
-        string[] labels = ["Fast (15s after spawn)", "Normal (19s after spawn)", "Slow (23s / three rays)"];
-        if (ImGui.Combo("Light crystals##fru25", ref speed, labels, labels.Length)) settings.CrystalBreakSpeed = speed;
+        string[] labels = ["快（出現後 15 秒）", "普通（出現後 19 秒）", "慢（23 秒，三次射線）"];
+        if (ImGui.Combo("光水晶擊破速度##fru25", ref speed, labels, labels.Length)) settings.CrystalBreakSpeed = speed;
         ImGui.TextWrapped("JP 野團：MT 北／ST 南／D1 西／D2 東處理光水晶；D3 西北／H2 東北／H1 西南／D4 東南負責闇水晶，持續向場外誘導扇形。");
         ImGui.TextWrapped("中央起步 → 絕對零度 → 擊退 10 碼並冰凍 → 解除冰凍後可移動 → 水晶生成。坦克／近戰處理光水晶，補師／遠程誘導闇水晶。");
         ImGui.TextWrapped("Yoruha：自動定時破晶走位練習，非 DPS 檢查。轉場不播放完整過場影片；首輪攻擊的細部對齊及原生特效仍待遊戲內校準。");

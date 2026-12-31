@@ -273,7 +273,7 @@ public sealed class Game : IDisposable
     private void Spare(SimCharacter target, string cause, System.Numerics.Vector3 position)
     {
         var member = (ISimPartyMember)target;
-        run!.ReportPracticeIssue($"{DescribeName(member)} ({member.Role}): {cause}", target, position);
+        run!.ReportPracticeIssue($"{DescribeName(member)} ({member.Role}): {cause}", target, position, cause);
         if (World.Combat is { } combat && combat.MaxHp(target) is { } max) combat.SetHp(target, max);
         PracticeHit?.Invoke();
     }
@@ -297,7 +297,7 @@ public sealed class Game : IDisposable
             $"[Game] Kill: {target.Role} died at ({(target as IPositioned)?.Position.X:F1},{(target as IPositioned)?.Position.Z:F1}) -- {cause}"
             + (actionId is { } id ? $" [action {id}]" : "") + (GodMode ? " (godmode: not applied)" : ""));
         Plugin.ChatGui.Print(new XivChatEntry { Type = XivChatType.SystemMessage, Message = $"[AnoMech] {DescribeName(target)} died: {cause}" });
-        run?.OnDeathReported(DescribeName(target), cause);
+        run?.OnDeathReported(DescribeName(target), cause, target);
 
         if (GodMode)
         {
@@ -330,7 +330,7 @@ public sealed class Game : IDisposable
     private void OnMechanicFailed(string reason) => MechanicFailed?.Invoke(reason);
     
 
-    private static string DescribeName(ISimPartyMember target) => target switch
+    internal static string DescribeName(ISimPartyMember target) => target switch
     {
         SimPlayer => "You",
         SimPartyNpc pm => pm.DisplayName,

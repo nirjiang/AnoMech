@@ -21,6 +21,9 @@ public sealed class DalamudServices
     internal static void Install(string property, object service)
         => typeof(Plugin).GetProperty(property, BindingFlags.NonPublic | BindingFlags.Static)!.SetValue(null, service);
 
+    internal static object? Installed(string property)
+        => typeof(Plugin).GetProperty(property, BindingFlags.NonPublic | BindingFlags.Static)!.GetValue(null);
+
     public class NullService : DispatchProxy
     {
         protected override object? Invoke(MethodInfo? method, object?[]? args)

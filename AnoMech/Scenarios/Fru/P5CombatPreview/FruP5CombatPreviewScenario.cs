@@ -7,7 +7,7 @@ using AnoMech.Core.Game.Ai;
 using AnoMech.Core.SimObjects;
 using AnoMech.Scenarios.Fru.P5FulgentBlade;
 using AnoMech.Scenarios.Fru.P5ParadiseRegained;
-using Dalamud.Bindings.ImGui;
+using ImGui = AnoMech.NativeUi.SettingsUi;
 using static AnoMech.Scenarios.Fru.FruConstants;
 
 namespace AnoMech.Scenarios.Fru.P5CombatPreview;
@@ -51,8 +51,7 @@ public sealed class FruP5CombatPreviewScenario : IDutyScenario
     public bool VictoryReached => combat is { BossDefeated: true };
 
     public void DrawSettings()
-        => ImGui.TextWrapped("Experimental P5 preview, not the full duty. HP, damage, healing and actions are uncalibrated prototype values; "
-                             + "player attacks use the Action sheet for targeting. Healing and mitigation use a limited kit.");
+        => ImGui.TextWrapped("實驗性 P5 預覽，不是完整副本。HP、傷害、治療和技能都是尚未校準的原型數值。玩家攻擊依 Action 表決定目標，治療和減傷只支援部分技能。");
 
     public void Run(SimWorld worldParam, int? selectedAi)
     {

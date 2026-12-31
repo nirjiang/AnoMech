@@ -9,7 +9,7 @@ using AnoMech.Core.Game.Ai;
 using AnoMech.Core.Game.Party;
 using AnoMech.Core.Native.Interfaces;
 using AnoMech.Core.SimObjects;
-using Dalamud.Bindings.ImGui;
+using ImGui = AnoMech.NativeUi.SettingsUi;
 using static AnoMech.Scenarios.Fru.FruConstants;
 using static AnoMech.Scenarios.Fru.P1Fatebreaker.FruP1FatebreakerState;
 using Actions = AnoMech.Scenarios.Fru.FruP1Actions;
@@ -94,8 +94,7 @@ public sealed class FruP1FatebreakerScenario : IDutyScenario
 
     public void DrawSettings()
     {
-        ImGui.TextWrapped("Experimental P1 stage. Its timeline, positions, HP and damage are uncalibrated prototype values. "
-                          + "Provoke moves the boss's target.");
+        ImGui.TextWrapped("實驗性 P1。時間軸、站位、HP 和傷害都是尚未校準的原型數值。使用 Provoke 會改變王的目標。");
         (Overrides.StartingResources ??= new()).DrawSettings();
     }
 

@@ -1,4 +1,5 @@
-using Dalamud.Bindings.ImGui;
+using AnoMech.Localization;
+using ImGui = AnoMech.NativeUi.SettingsUi;
 
 namespace AnoMech.Scenarios.Ucob.P5Exaflares;
 
@@ -10,16 +11,16 @@ public sealed class UcobP5ExaflaresSettingsWindow
 
     public void Draw()
     {
-        if (ImGui.Button("Auto")) Overrides.Direction = null;
+        if (ImGui.Button("全部隨機")) Overrides.Direction = null;
 
         if (SettingsGrid.Begin("##ucobp5exaflares"))
         {
-            SettingsGrid.Row("Rolls toward:");
-            if (ImGui.RadioButton("Auto##exadir", Overrides.Direction == null)) Overrides.Direction = null;
+            SettingsGrid.Row("推進方向");
+            if (ImGui.RadioButton("隨機##exadir", Overrides.Direction == null)) Overrides.Direction = null;
             foreach (var d in Direction.All)
             {
                 ImGui.SameLine();
-                if (ImGui.RadioButton($"{d.Name()}##exadir", Overrides.Direction == d)) Overrides.Direction = d;
+                if (ImGui.RadioButton($"{ZhTw.Text(d.Name())}##exadir", Overrides.Direction == d)) Overrides.Direction = d;
             }
             SettingsGrid.End();
         }

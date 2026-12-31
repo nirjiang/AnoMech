@@ -1,5 +1,6 @@
 using AnoMech.Core.Game.Party;
-using Dalamud.Bindings.ImGui;
+using AnoMech.Localization;
+using ImGui = AnoMech.NativeUi.SettingsUi;
 using static AnoMech.Scenarios.Umad.UmadConstants;
 
 namespace AnoMech.Scenarios.Umad.P2Forsaken;
@@ -9,8 +10,7 @@ namespace AnoMech.Scenarios.Umad.P2Forsaken;
 // into it. See TopP5DeltaSettingsWindow for the canonical shape.
 public sealed class UmadP2ForsakenSettingsWindow
 {
-    internal bool TraditionalChinese { get; set; }
-    private string Ui(string original, string chinese) => TraditionalChinese ? chinese : original;
+    private static string Ui(string original, string chinese) => chinese;
 
     private static readonly (string Label, PartyRole Role)[] SupportRoles =
     [
@@ -49,7 +49,7 @@ public sealed class UmadP2ForsakenSettingsWindow
     private void DrawFirstEndAttack()
     {
         var v = Overrides.EndAttacks[0];
-        SettingsGrid.Row("First End:");
+        SettingsGrid.Row("第一次 End");
         if (ImGui.RadioButton(Ui("Auto##firstend", "隨機##firstend"),   v == null))                 Overrides.EndAttacks[0] = null;
         ImGui.SameLine();
         if (ImGui.RadioButton("Future##firstend", v == EndAttack.FuturesEnd)) Overrides.EndAttacks[0] = EndAttack.FuturesEnd;
@@ -60,12 +60,12 @@ public sealed class UmadP2ForsakenSettingsWindow
     private void DrawNewNorth()
     {
         var v = Overrides.NewNorth;
-        SettingsGrid.Row("New North:");
+        SettingsGrid.Row("新北方");
         if (ImGui.RadioButton(Ui("Auto##newnorth", "隨機##newnorth"), v == null)) Overrides.NewNorth = null;
         foreach (var d in Direction.All)
         {
             ImGui.SameLine();
-            if (ImGui.RadioButton($"{d.Name()}##newnorth", v == d)) Overrides.NewNorth = d;
+            if (ImGui.RadioButton($"{ZhTw.Text(d.Name())}##newnorth", v == d)) Overrides.NewNorth = d;
         }
     }
 #endif

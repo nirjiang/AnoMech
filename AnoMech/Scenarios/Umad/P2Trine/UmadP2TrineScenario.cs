@@ -6,7 +6,7 @@ using AnoMech.Core;
 using AnoMech.Core.Game;
 using AnoMech.Core.Game.Ai;
 using AnoMech.Core.SimObjects;
-using Dalamud.Bindings.ImGui;
+using ImGui = AnoMech.NativeUi.SettingsUi;
 using static AnoMech.Scenarios.Umad.UmadConstants;
 using A = AnoMech.Scenarios.Umad.P2Trine.UmadP2TrineActions;
 

@@ -7,13 +7,14 @@ using AnoMech.Core.Game;
 using AnoMech.Core.Game.Ai;
 using AnoMech.Core.Game.Party;
 using AnoMech.Core.SimObjects;
+using AnoMech.Localization;
 using AnoMech.Scenarios.Fru.P1ToP2;
 using AnoMech.Scenarios.Fru.P1ToP3;
 using AnoMech.Scenarios.Fru.P4CrystallizeTime;
 using AnoMech.Scenarios.Fru.P4DarklitDragonsong;
 using AnoMech.Scenarios.Fru.P4UsurperAndOracle;
 using AnoMech.Scenarios.Fru.P5Pandora;
-using Dalamud.Bindings.ImGui;
+using ImGui = AnoMech.NativeUi.SettingsUi;
 using static AnoMech.Core.EnemyActions.EnemyActionEffects;
 
 namespace AnoMech.Scenarios.Fru.P1ToP5;
@@ -118,9 +119,8 @@ public sealed class FruP1ToP5Scenario : IDutyScenario
 
     public void DrawSettings()
     {
-        ImGui.TextWrapped("Experimental P1 to P5 as one fight: each stage follows the last on the same HP, MP and cooldowns, and it ends with "
-                          + "Pandora. Timelines, positions, HP and damage are uncalibrated prototype values.");
-        foreach (var line in FruP4CrystallizeTimeJpAi.AssignmentPolicy) ImGui.TextWrapped(line);
+        ImGui.TextWrapped("實驗性 P1 到 P5 連續戰鬥：每個階段沿用上一階段的 HP、MP 和冷卻，到潘朵拉結束。時間軸、站位、HP 和傷害都是尚未校準的原型數值。");
+        foreach (var line in FruP4CrystallizeTimeJpAi.AssignmentPolicy) ImGui.TextWrapped(ZhTw.Text(line));
         ImGui.Text("P4 Darklit Dragonsong");
         usurperAndOracle.DrawDarklitSettings();
     }

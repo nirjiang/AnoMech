@@ -2,7 +2,7 @@ using System.Collections.Generic;
 using AnoMech.Core.Game;
 using AnoMech.Core.Game.Ai;
 using AnoMech.Core.SimObjects;
-using Dalamud.Bindings.ImGui;
+using ImGui = AnoMech.NativeUi.SettingsUi;
 
 namespace AnoMech.Scenarios.Fru.P2Usurper;
 
@@ -20,7 +20,7 @@ public sealed class FruP2CrystalPracticeScenario : IDutyScenario
 
     public void DrawSettings()
     {
-        ImGui.TextWrapped("Starts at the ice crystals. Destroy the four Crystals of Light, then the Ice Veil before Endless Ice Age.");
+        ImGui.TextWrapped("從冰水晶開始。先擊破四個 Crystal of Light，再於 Endless Ice Age 之前擊破 Ice Veil。");
         Resources.DrawSettings();
     }
 

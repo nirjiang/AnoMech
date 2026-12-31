@@ -1,5 +1,5 @@
 using AnoMech.Core.Game.Party;
-using Dalamud.Bindings.ImGui;
+using ImGui = AnoMech.NativeUi.SettingsUi;
 
 namespace AnoMech.Scenarios.Uwu.P1Garuda;
 
@@ -9,26 +9,26 @@ public class UwuP1GarudaSettingsWindow
 {
     public UwuP1GarudaStateOverrides Overrides { get; } = new();
 
-    private static readonly (string Label, float Bearing)[] Cardinals = [("N", 0f), ("E", 90f), ("S", 180f), ("W", 270f)];
+    private static readonly (string Label, float Bearing)[] Cardinals = [("北", 0f), ("東", 90f), ("南", 180f), ("西", 270f)];
 
     public void Draw()
     {
-        if (ImGui.Button("Auto")) Overrides.Clear();
+        if (ImGui.Button("全部隨機")) Overrides.Clear();
         if (SettingsGrid.Begin("##uwup1garuda"))
         {
-            DrawBearing("Suparna sings from:", "suparna", Overrides.SuparnaSongBearing, Overrides.ChiradaSongBearing, b => Overrides.SuparnaSongBearing = b);
-            DrawBearing("Chirada sings from:", "chirada", Overrides.ChiradaSongBearing, Overrides.SuparnaSongBearing, b => Overrides.ChiradaSongBearing = b);
+            DrawBearing("Suparna 施放方位", "suparna", Overrides.SuparnaSongBearing, Overrides.ChiradaSongBearing, b => Overrides.SuparnaSongBearing = b);
+            DrawBearing("Chirada 施放方位", "chirada", Overrides.ChiradaSongBearing, Overrides.SuparnaSongBearing, b => Overrides.ChiradaSongBearing = b);
             DrawSongTarget();
             SettingsGrid.End();
         }
         if (Overrides.SatinPlumesFirst != null || Overrides.SatinPlumesSecond != null || Overrides.SistersSongTargets != null || Overrides.FrictionTargets != null || Overrides.MesohighTargets != null)
-            ImGui.TextDisabled("A lesson's toolbox example also pins plumes and targets until the lesson ends.");
+            ImGui.TextDisabled("教學範例也會固定羽毛和目標，直到教學結束。");
     }
 
     private static void DrawBearing(string label, string id, float? current, float? otherSister, System.Action<float?> set)
     {
         SettingsGrid.Row(label);
-        if (ImGui.RadioButton($"Random##{id}", current == null)) set(null);
+        if (ImGui.RadioButton($"隨機##{id}", current == null)) set(null);
         foreach (var (name, bearing) in Cardinals)
         {
             ImGui.SameLine();
@@ -41,8 +41,8 @@ public class UwuP1GarudaSettingsWindow
     private void DrawSongTarget()
     {
         var v = Overrides.MistralSongTarget;
-        SettingsGrid.Row("First Mistral Song on:");
-        if (ImGui.RadioButton("Random##song", v == null)) Overrides.MistralSongTarget = null;
+        SettingsGrid.Row("第一次 Mistral Song");
+        if (ImGui.RadioButton("隨機##song", v == null)) Overrides.MistralSongTarget = null;
         ImGui.SameLine();
         if (ImGui.RadioButton("H1##song", v == PartyRole.RegenHealer)) Overrides.MistralSongTarget = PartyRole.RegenHealer;
         ImGui.SameLine();

@@ -1,5 +1,5 @@
 using System;
-using Dalamud.Bindings.ImGui;
+using ImGui = AnoMech.NativeUi.SettingsUi;
 
 namespace AnoMech.Scenarios.Umad.P5Exaflares;
 
@@ -12,7 +12,7 @@ public sealed class UmadP5ExaflaresSettingsWindow
     // Index-aligned with the ExaFlareOrder enum (Random = 0, then the six fixed orders).
     private static readonly string[] OrderLabels =
     [
-        "Random",
+        "隨機",
         "1/4 - 2/5 - 3/6",
         "1/4 - 3/6 - 2/5",
         "2/5 - 1/4 - 3/6",
@@ -23,7 +23,7 @@ public sealed class UmadP5ExaflaresSettingsWindow
 
     public void Draw()
     {
-        if (ImGui.Button("Auto"))
+        if (ImGui.Button("全部隨機"))
         {
             Overrides.LeftOrder = ExaFlareOrder.Random;
             Overrides.RightOrder = ExaFlareOrder.Random;
@@ -32,8 +32,8 @@ public sealed class UmadP5ExaflaresSettingsWindow
         if (SettingsGrid.Begin("##p5exaflares"))
         {
             SettingsGrid.FightOnlyNote();
-            DrawOrderRow("Left order:", "##leftorder", Overrides.LeftOrder, v => Overrides.LeftOrder = v);
-            DrawOrderRow("Right order:", "##rightorder", Overrides.RightOrder, v => Overrides.RightOrder = v);
+            DrawOrderRow("左側順序", "##leftorder", Overrides.LeftOrder, v => Overrides.LeftOrder = v);
+            DrawOrderRow("右側順序", "##rightorder", Overrides.RightOrder, v => Overrides.RightOrder = v);
             SettingsGrid.End();
         }
     }

@@ -1,6 +1,6 @@
 using System;
 using AnoMech.Core.Game.Party;
-using Dalamud.Bindings.ImGui;
+using ImGui = AnoMech.NativeUi.SettingsUi;
 using static AnoMech.Scenarios.Umad.UmadConstants;
 
 namespace AnoMech.Scenarios.Umad.P3BlackHole;
@@ -10,7 +10,7 @@ namespace AnoMech.Scenarios.Umad.P3BlackHole;
 public sealed class UmadP3BlackHoleSettingsWindow
 {
     internal bool TraditionalChinese { get; set; }
-    private string Ui(string original, string chinese) => TraditionalChinese ? chinese : original;
+    private static string Ui(string original, string chinese) => chinese;
 
     public UmadP3BlackHoleStateOverrides Overrides { get; } = new();
 
@@ -31,7 +31,7 @@ public sealed class UmadP3BlackHoleSettingsWindow
 #if !DEBUG
         if (!solo)
         {
-            ImGui.TextDisabled(Ui("Per-player assignments: use the button below.", "按下方按鈕設定個人分配。"));
+            ImGui.TextDisabled(Ui("Per-player assignments: use the button below.", "個人分配請展開下方的「為每位玩家指定機制」。"));
             return;
         }
 #endif
@@ -108,10 +108,10 @@ public sealed class UmadP3BlackHoleSettingsWindow
     private void DrawFirstSlapTarget()
     {
         var v = Overrides.FirstSlapAllOnMe.Effective(editingSeat);
-        SettingsGrid.Row(PerRole.SeatsActive ? "1st Slap at:" : "1st Slap Target:");
+        SettingsGrid.Row(PerRole.SeatsActive ? "第一次巴掌給" : "第一次巴掌目標");
         if (ImGui.RadioButton(Ui("Auto##firstslaptarget", "隨機##firstslaptarget"), v != true)) Overrides.FirstSlapAllOnMe.Set(editingSeat, null);
         ImGui.SameLine();
-        if (ImGui.RadioButton($"{(PerRole.SeatsActive ? "This seat" : "Player")}##firstslaptarget", v == true))
+        if (ImGui.RadioButton($"{(PerRole.SeatsActive ? "這個位置" : "自己")}##firstslaptarget", v == true))
             Overrides.FirstSlapAllOnMe.Set(editingSeat, true);
     }
 #endif

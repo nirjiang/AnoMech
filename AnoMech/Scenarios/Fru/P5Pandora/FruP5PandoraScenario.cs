@@ -12,7 +12,7 @@ using AnoMech.Core.UserActions;
 using AnoMech.Scenarios.Fru.P5CombatPreview;
 using AnoMech.Scenarios.Fru.P5FulgentBlade;
 using AnoMech.Scenarios.Fru.P5ParadiseRegained;
-using Dalamud.Bindings.ImGui;
+using ImGui = AnoMech.NativeUi.SettingsUi;
 using static AnoMech.Core.EnemyActions.EnemyActionEffects;
 using static AnoMech.Scenarios.Fru.FruConstants;
 
@@ -155,7 +155,7 @@ public sealed class FruP5PandoraScenario : IDutyScenario
 
     public void DrawSettings()
     {
-        ImGui.TextWrapped("Experimental P5 stage, from Pandora's first Fulgent Blade through Pandora's Box to Paradise Lost.");
+        ImGui.TextWrapped("實驗性 P5，從潘朵拉的第一次 Fulgent Blade 開始，經過 Pandora's Box，到 Paradise Lost。");
         Resources.DrawSettings(offersBoxRefill: true);
     }
 

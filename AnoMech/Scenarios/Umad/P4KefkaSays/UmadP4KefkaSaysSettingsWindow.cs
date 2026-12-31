@@ -1,7 +1,6 @@
 using System;
-using System.Linq;
 using AnoMech.Core.Game.Party;
-using Dalamud.Bindings.ImGui;
+using ImGui = AnoMech.NativeUi.SettingsUi;
 
 namespace AnoMech.Scenarios.Umad.P4KefkaSays;
 
@@ -10,8 +9,7 @@ namespace AnoMech.Scenarios.Umad.P4KefkaSays;
 // it. See UmadP2ForsakenSettingsWindow for the canonical shape.
 public sealed class UmadP4KefkaSaysSettingsWindow
 {
-    internal bool TraditionalChinese { get; set; }
-    private string Ui(string original, string chinese) => TraditionalChinese ? chinese : original;
+    private static string Ui(string original, string chinese) => chinese;
 
     public UmadP4KefkaSaysStateOverrides Overrides { get; } = new();
 
@@ -33,7 +31,7 @@ public sealed class UmadP4KefkaSaysSettingsWindow
             DrawFlood();
             SettingsGrid.End();
         }
-        if (!solo) ImGui.TextDisabled(Ui("Per-player assignments: use the button below.", "按下方按鈕設定個人分配。"));
+        if (!solo) ImGui.TextDisabled(Ui("Per-player assignments: use the button below.", "個人分配請展開下方的「為每位玩家指定機制」。"));
         if (ImGui.CollapsingHeader(Ui("Kefka's Blizzard and Thunder", "卡夫卡五次冰雷"))) DrawMysteries();
     }
 
@@ -89,7 +87,7 @@ public sealed class UmadP4KefkaSaysSettingsWindow
     {
         var direction = Overrides.NeoExdeathDirection?.Index();
         ComboRow(Ui("Exdeath's side:", "新生艾克斯迪司出現方位"), "exside", direction,
-            TraditionalChinese ? ["北", "東北", "東", "東南", "南", "西南", "西", "西北"] : Direction.All.Select(d => d.Name()).ToArray(),
+            ["北", "東北", "東", "東南", "南", "西南", "西", "西北"],
             v => Overrides.NeoExdeathDirection = v is { } i ? Direction.All[i] : null);
         ToggleRow(Ui("Hits facing Exdeath's left:", "面向王時左邊實際顏色"), "floodleft", Overrides.Antilight0White,
             Ui("White", "紫（生者）"), Ui("Black", "青（死者）"), v => Overrides.Antilight0White = v);

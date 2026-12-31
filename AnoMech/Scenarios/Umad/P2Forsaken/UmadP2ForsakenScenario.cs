@@ -29,10 +29,8 @@ using static AnoMech.Scenarios.Umad.UmadConstants;
 
 namespace AnoMech.Scenarios.Umad.P2Forsaken;
 
-public sealed class UmadP2ForsakenScenario : IMultiplayerReplayable, IUmadMenuLanguage
+public sealed class UmadP2ForsakenScenario : IMultiplayerReplayable
 {
-    bool IUmadMenuLanguage.TraditionalChinese { set => settingsWindow.TraditionalChinese = value; }
-
     public string Name => "Forsaken";
     public IPhase Phase => UmadZone.P2;
     public bool SupportsMultiplayer => true;

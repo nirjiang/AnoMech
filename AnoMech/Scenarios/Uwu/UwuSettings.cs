@@ -2,7 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using AnoMech.Core.Game.Party;
-using Dalamud.Bindings.ImGui;
+using ImGui = AnoMech.NativeUi.SettingsUi;
 
 namespace AnoMech.Scenarios.Uwu;
 
@@ -13,9 +13,9 @@ internal static class UwuSettings
     {
         SettingsGrid.PlayerRow(label);
         var wanted = setting.Effective(seat) == true;
-        if (ImGui.RadioButton($"Random##{id}", !wanted)) setting.Set(seat, null);
+        if (ImGui.RadioButton($"隨機##{id}", !wanted)) setting.Set(seat, null);
         ImGui.SameLine();
-        if (ImGui.RadioButton($"{(PerRole.SeatsActive ? "This player" : "Me")}##{id}", wanted)) setting.Set(seat, true);
+        if (ImGui.RadioButton($"{(PerRole.SeatsActive ? "這位玩家" : "自己")}##{id}", wanted)) setting.Set(seat, true);
     }
 
     // Puts every seat that asked among the rolled targets, each in the place of one that didn't.

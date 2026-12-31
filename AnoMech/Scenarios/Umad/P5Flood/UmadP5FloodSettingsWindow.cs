@@ -1,6 +1,6 @@
 using System;
 using AnoMech.Core.Game.Party;
-using Dalamud.Bindings.ImGui;
+using ImGui = AnoMech.NativeUi.SettingsUi;
 
 namespace AnoMech.Scenarios.Umad.P5Flood;
 
@@ -11,13 +11,13 @@ public sealed class UmadP5FloodSettingsWindow
     public UmadP5FloodStateOverrides Overrides { get; } = new();
 
     // Index-aligned with the FloodDirection enum.
-    private static readonly string[] DirectionLabels = ["Random", "Forward", "Reversed"];
+    private static readonly string[] DirectionLabels = ["隨機", "正向", "反向"];
 
-    private static readonly string[] FirstLabels = ["Random", "NE-SW", "NW-SE"];
+    private static readonly string[] FirstLabels = ["隨機", "東北－西南", "西北－東南"];
 
     // Index-aligned with AnchorRoles below (0 = a fresh random non-tank every tick).
     private static readonly string[] AnchorLabels =
-        ["Random per tick", "Regen healer", "Shield healer", "Melee A", "Melee B", "Phys ranged", "Caster"];
+        ["每次重新隨機", "H1", "H2", "D1", "D2", "D3", "D4"];
     private static readonly PartyRole[] AnchorRoles =
     [
         PartyRole.RegenHealer, PartyRole.ShieldHealer,
@@ -25,12 +25,12 @@ public sealed class UmadP5FloodSettingsWindow
     ];
 
     // Index-aligned with UmadP5FloodState.StartQuadrant; "Random" = derive it from the line rolls.
-    private static readonly string[] QuadrantLabels = ["Random", "North", "East", "South", "West"];
-    private static readonly string[] RotationLabels = ["Random", "Clockwise", "Counter-clockwise"];
+    private static readonly string[] QuadrantLabels = ["隨機", "北", "東", "南", "西"];
+    private static readonly string[] RotationLabels = ["隨機", "順時針", "逆時針"];
 
     public void Draw()
     {
-        if (ImGui.Button("Auto"))
+        if (ImGui.Button("全部隨機"))
         {
             Overrides.LineNeSw = FloodDirection.Random;
             Overrides.LineNwSe = FloodDirection.Random;
@@ -43,28 +43,28 @@ public sealed class UmadP5FloodSettingsWindow
         if (SettingsGrid.Begin("##p5flood"))
         {
             SettingsGrid.FightOnlyNote();
-            DrawDirectionRow("NE-SW line:", "##nesw", Overrides.LineNeSw, v => Overrides.LineNeSw = v);
-            DrawDirectionRow("NW-SE line:", "##nwse", Overrides.LineNwSe, v => Overrides.LineNwSe = v);
+            DrawDirectionRow("東北－西南線", "##nesw", Overrides.LineNeSw, v => Overrides.LineNeSw = v);
+            DrawDirectionRow("西北－東南線", "##nwse", Overrides.LineNwSe, v => Overrides.LineNwSe = v);
 
-            SettingsGrid.Row("Leads first:");
+            SettingsGrid.Row("先出現的線");
             var idx = Overrides.NeSwFirst switch { true => 1, false => 2, null => 0 };
             SettingsGrid.ItemWidth(140);
             if (ImGui.Combo("##firstline", ref idx, FirstLabels, FirstLabels.Length))
                 Overrides.NeSwFirst = idx switch { 1 => true, 2 => false, _ => null };
 
-            SettingsGrid.Row("Stack target:");
+            SettingsGrid.Row("分傷目標");
             var anchorIdx = Overrides.AnchorRole is { } r ? Array.IndexOf(AnchorRoles, r) + 1 : 0;
             SettingsGrid.ItemWidth(140);
             if (ImGui.Combo("##anchorrole", ref anchorIdx, AnchorLabels, AnchorLabels.Length))
                 Overrides.AnchorRole = anchorIdx == 0 ? null : AnchorRoles[anchorIdx - 1];
 
-            SettingsGrid.Row("Starting quadrant:");
+            SettingsGrid.Row("起始方位");
             var quadIdx = (Overrides.StartQuadrant ?? -1) + 1;
             SettingsGrid.ItemWidth(140);
             if (ImGui.Combo("##startquadrant", ref quadIdx, QuadrantLabels, QuadrantLabels.Length))
                 Overrides.StartQuadrant = quadIdx == 0 ? null : quadIdx - 1;
 
-            SettingsGrid.Row("Rotation:");
+            SettingsGrid.Row("旋轉方向");
             var rotIdx = Overrides.RotationClockwise switch { true => 1, false => 2, null => 0 };
             SettingsGrid.ItemWidth(160);
             if (ImGui.Combo("##rotationdir", ref rotIdx, RotationLabels, RotationLabels.Length))

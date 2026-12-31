@@ -1,5 +1,6 @@
 using System;
-using Dalamud.Bindings.ImGui;
+using AnoMech.Localization;
+using ImGui = AnoMech.NativeUi.SettingsUi;
 
 namespace AnoMech.Scenarios.Fru.P4CrystallizeTime;
 
@@ -7,11 +8,11 @@ public sealed class FruP4CrystallizeTimeSettingsWindow
 {
     private static readonly (string Label, CrystallizeDebuff[]? Debuffs)[] PlayerChoices =
     [
-        ("Random", null),
-        ("Red + Ice", [CrystallizeDebuff.RedIce]),
-        ("Red + Aero", [CrystallizeDebuff.RedAero]),
-        ("Blue + Darkness", [CrystallizeDebuff.BlueDarkness]),
-        ("Blue + Ice / Water / Eruption", [CrystallizeDebuff.BlueIce, CrystallizeDebuff.BlueWater, CrystallizeDebuff.BlueEruption]),
+        ("隨機", null),
+        ("紅＋Ice", [CrystallizeDebuff.RedIce]),
+        ("紅＋Aero", [CrystallizeDebuff.RedAero]),
+        ("藍＋Darkness", [CrystallizeDebuff.BlueDarkness]),
+        ("藍＋Ice／Water／Eruption", [CrystallizeDebuff.BlueIce, CrystallizeDebuff.BlueWater, CrystallizeDebuff.BlueEruption]),
     ];
 
     private int selected;
@@ -20,30 +21,30 @@ public sealed class FruP4CrystallizeTimeSettingsWindow
 
     public void Draw()
     {
-        if (ImGui.Button("Auto")) Reset();
+        if (ImGui.Button("全部隨機")) Reset();
         if (SettingsGrid.Begin("##frup4crystallize"))
         {
             SettingsGrid.FightOnlyNote();
-            SettingsGrid.Row("Your debuffs:");
+            SettingsGrid.Row("你的負面狀態");
             SettingsGrid.ItemWidth(300);
             var labels = Array.ConvertAll(PlayerChoices, c => c.Label);
             if (ImGui.Combo("##ctplayer", ref selected, labels, labels.Length)) Select(selected);
 
             var slow = Overrides.SlowNorthwest;
-            SettingsGrid.Row("Slowed hourglasses:");
-            if (ImGui.RadioButton("Auto##ctslow", slow == null)) Overrides.SlowNorthwest = null;
+            SettingsGrid.Row("減速的沙漏");
+            if (ImGui.RadioButton("隨機##ctslow", slow == null)) Overrides.SlowNorthwest = null;
             ImGui.SameLine();
-            if (ImGui.RadioButton("NW + SE##ctslow", slow == true)) Overrides.SlowNorthwest = true;
+            if (ImGui.RadioButton("西北＋東南##ctslow", slow == true)) Overrides.SlowNorthwest = true;
             ImGui.SameLine();
-            if (ImGui.RadioButton("NE + SW##ctslow", slow == false)) Overrides.SlowNorthwest = false;
+            if (ImGui.RadioButton("東北＋西南##ctslow", slow == false)) Overrides.SlowNorthwest = false;
 
             var corner = Overrides.Corner;
-            SettingsGrid.Row("Last safe corner:");
-            if (ImGui.RadioButton("Auto##ctcorner", corner == null)) Overrides.Corner = null;
+            SettingsGrid.Row("最後的安全角");
+            if (ImGui.RadioButton("隨機##ctcorner", corner == null)) Overrides.Corner = null;
             foreach (var choice in Enum.GetValues<CrystallizeCorner>())
             {
                 ImGui.SameLine();
-                if (ImGui.RadioButton($"{choice}##ctcorner", corner == choice)) Overrides.Corner = choice;
+                if (ImGui.RadioButton($"{ZhTw.Text(choice.ToString())}##ctcorner", corner == choice)) Overrides.Corner = choice;
             }
             SettingsGrid.End();
         }
