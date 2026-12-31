@@ -9,6 +9,7 @@ namespace AnoMech.Scenarios.Uwu;
 
 public static class UwuActions
 {
+    public const float ThermalHighSeconds = 3f;
 
     private static readonly AreaSpec SparesGaoled = new() { AdjustTargets = (_, hits) =>
         hits.Where(h => !h.HasStatus(StatusId.Fetters)).ToList() };
@@ -251,6 +252,26 @@ public static class UwuActions
     };
 
     // -- Ifrit --
+    public static readonly EnemyAction VulcanBurst = new(ActionId.VulcanBurst)
+    {
+        Cast = new() { AnimationLock = 1.1f },
+        Effects = [Damage(), Knockback(KnockbackId.VulcanBurst, ignoresKbi: false)],
+    };
+    public static readonly EnemyAction Incinerate = Buster(ActionId.Incinerate, 60f) with
+    {
+        Effects = [Damage(TankBuster), ApplyStatus(StatusId.FireResistanceDownII, 5f)],
+    };
+    public static readonly EnemyAction Hellfire = new(ActionId.Hellfire)
+    {
+        Cast = new() { AnimationLock = 2.1f },
+        Effects = [Damage()],
+    };
+    public static readonly EnemyAction InfernalSurge = new(ActionId.InfernalSurge)
+    {
+        Cast = new() { AnimationLock = 1.1f },
+        Effects = [Damage(), ApplyStatus(StatusId.VulnerabilityUp, 1f)],
+    };
+
     public static readonly EnemyAction InfernoHowl = new(ActionId.InfernoHowl)
     {
         Cast = new() { AnimationLock = 2.1f },

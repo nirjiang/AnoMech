@@ -57,6 +57,7 @@ public class UwuConstants
         public const uint UltimaWeapon = 8734;
         public const uint Aetheroplasm = 8735;
         public const uint Ultimaplasm = 8736;
+        public const uint Dummy = 9020;
     }
 
     public class BNpcLayoutId
@@ -75,6 +76,7 @@ public class UwuConstants
 
     public class BNpcNameId
     {
+        public const uint Dummy = 108;
         public const uint BombBoulder = 1803;
         public const uint Ifrit = 1185;
         public const uint InfernalNail = 1186;
@@ -233,6 +235,7 @@ public class UwuConstants
         public const uint Arena = 2007457;
         public const uint ArenaLayoutId = 7538913;
         public const uint Sludge = 0x1EA988;
+        public const uint SuperCycloneBubble = 0x1E8F68;
     }
 
     public const uint DirectorEventId = 0x80037573;
@@ -260,6 +263,9 @@ public class UwuConstants
 
     public class KnockbackId
     {
+        public const uint SearingWind = 1;
+        public const uint VulcanBurst = 67;
+        public const uint Landslide = 111;
         public const uint SuperCyclone = 123;
         public const uint Upheaval = 117;
     }
